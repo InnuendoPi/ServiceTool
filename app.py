@@ -115,7 +115,7 @@ DEFAULT_PORT = 8765
 DEFAULT_DEVICE_URL = "http://brautomat.local"
 PORT = DEFAULT_PORT
 SERIAL_POLL_DELAY = 0.15
-SERVICE_TOOL_VERSION = "2.1.1"
+SERVICE_TOOL_VERSION = "2.1.2"
 ESPTOOL_VERSION = "5.7.0"  # Pin downloads and local selection to this version.
 ESPTOOL_DOWNLOAD_LOCK = threading.Lock()
 ESPTOOL_SELECTED_PATH = None
@@ -5516,6 +5516,7 @@ def flash_job(
                 stderr=subprocess.STDOUT,
                 text=True,
                 cwd=str(DATA_ROOT),
+                **migration_engine.esptool_process_options(),
             )
             assert erase_process.stdout is not None
             for line in erase_process.stdout:
@@ -5559,6 +5560,7 @@ def flash_job(
             stderr=subprocess.STDOUT,
             text=True,
             cwd=str(DATA_ROOT),
+            **migration_engine.esptool_process_options(),
         )
         assert process.stdout is not None
         for line in process.stdout:
@@ -5641,6 +5643,7 @@ def backup_firmware_job(job: Job, base_url: str, port: str, baud: int) -> dict[s
                 stderr=subprocess.STDOUT,
                 text=True,
                 cwd=str(DATA_ROOT),
+                **migration_engine.esptool_process_options(),
             )
             assert process.stdout is not None
             attempt_logs: list[str] = []
@@ -5906,10 +5909,16 @@ def guided_http_device(address: str) -> dict | None:
     return None
 
 
-def guided_unique_device(kind: str) -> dict:
+def guided_unique_device(kind: str, selected_port: str = "") -> dict:
     from concurrent.futures import ThreadPoolExecutor
 
     ports = guided_usb_ports()
+    if selected_port:
+        if kind != "setup":
+            raise ValueError("USB selection is only available in setup")
+        ports = [port for port in ports if port["port"] == selected_port]
+        if not ports:
+            raise RuntimeError("guided_device_changed")
     usb_required = kind in ("setup", "migration")
     if usb_required and not ports:
         raise RuntimeError("guided_usb_required")
@@ -5930,7 +5939,9 @@ def guided_unique_device(kind: str) -> dict:
     if port and STATE.active_serial_config(port["port"]):
         raise RuntimeError("guided_serial_monitor")
     usb_address = guided_ip_url(str(serial_info.get("ip") or ""))
-    addresses = guided_network_addresses() | ({usb_address} if usb_address else set())
+    addresses = ({usb_address} if usb_address else set())
+    if kind != "setup":
+        addresses |= guided_network_addresses()
     with ThreadPoolExecutor(max_workers=8) as pool:
         online = {item["base_url"]: item for item in pool.map(guided_http_device, addresses) if item}
     if len(online) > 1 or (port and online and usb_address not in online):
@@ -5939,7 +5950,8 @@ def guided_unique_device(kind: str) -> dict:
     if port:
         serial_version = str(serial_info.get("firmware") or "")
         return {"port": port["port"], "device_id": port["deviceId"], "base_url": "",
-                "firmware": serial_version, **device}
+                "firmware": serial_version, **device,
+                **({"selected_usb": True} if selected_port else {})}
     if device:
         return {"port": "", "device_id": "", **device}
     if ports:
@@ -5953,7 +5965,7 @@ def guided_check_binding(device: dict, *, network: bool = False, reconnect: bool
     if device["port"] and port.get("deviceId") != device["device_id"]:
         raise RuntimeError("guided_device_changed")
     for other in ports:
-        if other["port"] == device["port"]:
+        if device.get("selected_usb") or other["port"] == device["port"]:
             continue
         info = guided_serial_probe(other)
         if extract_firmware_banner(info.get("firmware")) and (
@@ -5977,11 +5989,11 @@ def guided_check_binding(device: dict, *, network: bool = False, reconnect: bool
     return status
 
 
-def guided_flash_table(device: dict, executable: pathlib.Path, log) -> tuple[str, str]:
+def guided_flash_table(device: dict, executable: pathlib.Path, log, *, reboot: bool = True) -> tuple[str, str]:
     guided_check_binding(device)
     prepare_esptool_serial_handover(device["port"], 115200, "Start assistant")
     with exclusive_serial_access(timeout=30), tempfile.TemporaryDirectory() as directory:
-        reader = migration_engine.Esptool(executable, device["port"], 460800, log)
+        reader = migration_engine.Esptool(executable, device["port"], 921600, log)
         try:
             mac = reader.identity()
             table = reader.read(0x8000, 0x1000, pathlib.Path(directory) / "partitions.bin")
@@ -5998,7 +6010,10 @@ def guided_flash_table(device: dict, executable: pathlib.Path, log) -> tuple[str
                 return name, mac
             return "unknown", mac
         finally:
-            reader.boot()
+            # Preserve the original failure instead of hiding it with a second
+            # connection attempt. Pre-flash checks leave the chip in the stub.
+            if reboot and sys.exc_info()[0] is None:
+                reader.boot()
 
 
 def guided_release(source: str) -> dict:
@@ -6068,17 +6083,19 @@ def guided_target(kind: str, device: dict, *, reset: bool = False) -> dict:
     version = parse_version_tuple(device["firmware"])
     if kind == "setup":
         if reset:
-            if not version or not device["port"]:
+            if not device["port"]:
                 raise RuntimeError("guided_unknown_firmware")
-            return guided_setup_package("reset", allow_legacy=version < migration_engine.SERVICEAPP_MIN_VERSION)
+            if not version:
+                _, device["mac"] = guided_flash_table(device, ensure_esptool_available(None), lambda message: None)
+            return guided_setup_package("reset", allow_legacy=bool(version and version < migration_engine.SERVICEAPP_MIN_VERSION))
         if version:
             return {"action": "setup_existing"}
         if device["firmware"]:
             raise RuntimeError("guided_unknown_firmware")
         layout, mac = guided_flash_table(device, ensure_esptool_available(None), lambda message: None)
-        if layout != "blank":
-            raise RuntimeError("guided_unknown_firmware")
         device["mac"] = mac
+        if layout != "blank":
+            return {"action": "setup_unknown"}
         return guided_setup_package("install", allow_legacy=True)
     if not version:
         raise RuntimeError("guided_unknown_firmware")
@@ -6142,7 +6159,7 @@ def guided_run(job: Job, device: dict, plan: dict) -> dict:
                                       expected_version=version, expected_source=plan.get("source", ""))
     if action == "migration":
         guided_check_binding(device, network=True)
-        return migration_job(job, device["base_url"], True, device["port"], 460800,
+        return migration_job(job, device["base_url"], True, device["port"], 921600,
                              plan["source"], "", "", True, True, guided_device=device,
                              expected_version=version)
     source = plan["source"]
@@ -6189,13 +6206,13 @@ def guided_flash_package(job: Job, device: dict, plan: dict, package: pathlib.Pa
         if info is None or info["source"] != source or info["transport"] != "usb":
             raise RuntimeError("guided_package_changed")
         migration_require_idle(device["base_url"])
-    layout, mac = guided_flash_table(device, executable, job.log)
+    layout, mac = guided_flash_table(device, executable, job.log, reboot=False)
     expected = "blank" if action == "install" else ("legacy" if source in ("release", "development") else "idf6")
-    allowed_layouts = ("legacy", "idf5", "idf6") if erase_flash else (expected,)
+    allowed_layouts = ("blank", "unknown", "legacy", "idf5", "idf6") if erase_flash else (expected,)
     if layout not in allowed_layouts or (device.get("mac") and mac != device["mac"]):
         raise RuntimeError("guided_device_changed")
     guided_check_binding(device)
-    return flash_job(job, device["port"], 460800, "open", str(package), "", erase_flash, include_littlefs,
+    return flash_job(job, device["port"], 921600, "open", str(package), "", erase_flash, include_littlefs,
                      source_firmware=device["firmware"], guided_device=device)
 
 
@@ -6215,8 +6232,16 @@ def guided_request(data: dict) -> dict:
             for item in STATE.jobs.snapshot()
         ):
             raise RuntimeError("guided_busy")
+        def discover(selected_kind=kind):
+            selected = (data.get("port") or (data.get("device") or {}).get("port")) if selected_kind == "setup" else ""
+            if selected and (data.get("port") or (data.get("device") or {}).get("selected_usb")):
+                return guided_unique_device(selected_kind, selected)
+            return guided_unique_device(selected_kind)
+
+        if action == "ports":
+            return {"ports": guided_usb_ports()}
         if action == "probe":
-            device = guided_unique_device(kind)
+            device = discover()
             if kind == "backup":
                 plan = {"action": "backup" if device["base_url"] else "backup_connection"}
             else:
@@ -6225,7 +6250,7 @@ def guided_request(data: dict) -> dict:
         device = data["device"]
         if action == "verify":
             guided_check_binding(device)
-            current = guided_unique_device(kind)
+            current = discover()
             if (current["port"], current["device_id"]) != (device["port"], device["device_id"]):
                 raise RuntimeError("guided_device_changed")
             if not device["port"] and current["base_url"] != device["base_url"]:
@@ -6237,7 +6262,7 @@ def guided_request(data: dict) -> dict:
             guided_check_binding(device)
             return wifi_scan("", False, device["port"])
         if action in ("scan", "wifi"):
-            current = guided_unique_device("setup")
+            current = discover("setup")
             if (current["port"] != device["port"]
                     or current["device_id"] != device["device_id"] or not parse_version_tuple(current["firmware"])):
                 raise RuntimeError("guided_device_changed")
@@ -6245,7 +6270,7 @@ def guided_request(data: dict) -> dict:
                 return wifi_scan("", True, current["port"])
             return wifi_save("", str(data.get("ssid") or ""), str(data.get("password") or ""), current["port"])
         if action in ("prepare_reset", "backup", "start"):
-            current = guided_unique_device(kind)
+            current = discover()
             if any(current.get(key) != device.get(key) for key in ("port", "device_id", "firmware", "base_url")):
                 raise RuntimeError("guided_device_changed")
             if action == "prepare_reset":
@@ -6278,7 +6303,7 @@ def guided_request(data: dict) -> dict:
             if session.report.get("guided_device") != device:
                 raise RuntimeError("guided_device_changed")
             job = STATE.jobs.create("guided", "Migration recovery")
-            run_job(job, migration_recovery_job, session.report["id"], device["port"], 460800, "resume")
+            run_job(job, migration_recovery_job, session.report["id"], device["port"], 921600, "resume")
             return {"job_id": job.id}
     raise ValueError("Unknown assistant action")
 

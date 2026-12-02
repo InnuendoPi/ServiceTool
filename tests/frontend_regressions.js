@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 require('./help_regressions.js');
+require('./start_assistant_regressions.js');
 require('./runner_results_regressions.js');
 require('./explorer_regressions.js');
 require('./firmware_status_regressions.js');

@@ -69,6 +69,9 @@ function renderStart() {
   if (!s) return;
   $("startAssistantTitle").textContent = startLabel(startActions[s.kind]);
   $("startDevice").textContent = [s.device?.port, s.device?.base_url, s.device?.firmware].filter(Boolean).join(" · ");
+  $("startUsb").hidden = s.kind !== "setup";
+  $("startUsbPort").disabled = s.busy || Boolean(s.device);
+  $("startUsbLabel").textContent = workspaceText("USB-Anschluss", "USB port");
   const confirmingReset = s.step === "reset-confirm";
   const status = $("startStatus");
   status.textContent = s.message ? startLabel(s.message) : "";
@@ -96,7 +99,7 @@ function renderStart() {
   next.classList.toggle("primary", !confirmingReset);
   if (s.next) next.textContent = startLabel(s.next.label);
   const resetBackup = $("startResetBackup");
-  resetBackup.hidden = !confirmingReset;
+  resetBackup.hidden = !confirmingReset || !startVersion(s.device?.firmware);
   resetBackup.disabled = s.busy || Boolean(s.backupFile);
   resetBackup.textContent = s.device?.base_url ? text("flashBackupBtn") : workspaceText("WLAN für Sicherung einrichten", "Set up Wi-Fi for backup");
   const backupStatus = $("startResetBackupStatus");
@@ -124,7 +127,8 @@ function renderStart() {
 async function startRequest(action, extra = {}) {
   return api("/api/start-assistant", {
     method: "POST",
-    body: { kind: startState.kind, action, device: startState.device, ...extra }
+    body: { kind: startState.kind, action, device: startState.device,
+      port: startState.kind === "setup" ? $("startUsbPort").value : "", ...extra }
   });
 }
 
@@ -174,6 +178,15 @@ function openStartAssistant(kind) {
     : ["Schließe genau einen Brautomat per USB an.", "Connect exactly one Brautomat via USB."],
     { label: ["Gerät prüfen", "Check device"], run: probeStartDevice });
   $("startNext").focus();
+  if (kind === "setup") {
+    $("startUsbPort").replaceChildren();
+    startTask(async () => {
+      const { ports } = await startRequest("ports");
+      $("startUsbPort").add(new Option(workspaceText("Automatisch", "Automatic"), ""));
+      for (const port of ports) $("startUsbPort").add(new Option(port.port + " · " + port.name, port.port));
+      if (ports.length === 1) $("startUsbPort").value = ports[0].port;
+    });
+  }
 }
 
 async function probeStartDevice() {
@@ -194,6 +207,10 @@ async function probeStartDevice() {
       break;
     case "backup":
       showStartBackup();
+      break;
+    case "setup_unknown":
+      showStartStep(["Der ESP32 enthält unbekannte Firmware oder Flash-Daten.", "The ESP32 contains unknown firmware or flash data."],
+        { label: ["Komplett neu einrichten", "Set up from scratch"], run: prepareStartReset });
       break;
     case "setup_existing":
       showExistingSetup();
@@ -431,7 +448,7 @@ async function watchStartJob(id) {
   s.jobId = null;
   if (job.status === "failed") {
     s.recovery = job.result?.migration_id || s.recovery;
-    s.verifyPending = s.kind !== "backup" && !s.recovery;
+    s.verifyPending = s.kind !== "backup" && !s.recovery && !["package", "device"].includes(job.phase);
     throw new Error(job.error);
   }
   s.recovery = null;
@@ -546,8 +563,12 @@ function initializeStart() {
   $("startResetBackup").addEventListener("click", () => startTask(backupStartReset));
   $("startSetupChoice").addEventListener("click", () => startTask(prepareStartReset));
   $("startResetBack").addEventListener("click", () => {
-    showExistingSetup();
-    $("startSetupChoice").focus();
+    if (startVersion(startState.device?.firmware)) {
+      showExistingSetup();
+      $("startSetupChoice").focus();
+    } else {
+      startTask(probeStartDevice);
+    }
   });
   $("startScan").addEventListener("click", () => startTask(scanStartWifi));
   $("startPasswordReveal").addEventListener("click", () => {

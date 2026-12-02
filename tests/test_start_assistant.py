@@ -23,6 +23,36 @@ class StartAssistantTests(unittest.TestCase):
         runtime.start()
         self.addCleanup(runtime.stop)
 
+    def test_preflash_check_does_not_reconnect_to_boot_and_probe_still_reboots(self):
+        with (patch.object(app, "guided_check_binding"),
+              patch.object(app, "prepare_esptool_serial_handover"),
+              patch.object(app, "exclusive_serial_access"),
+              patch.object(app.migration_engine, "Esptool") as tool):
+            reader = tool.return_value
+            reader.identity.return_value = "mac"
+            reader.read.return_value = b"\xff" * 4096
+            reader.boot.side_effect = RuntimeError("flash-id connection lost")
+            self.assertEqual(app.guided_flash_table(LEGACY, Path("esptool"), lambda line: None, reboot=False),
+                             ("blank", "mac"))
+            reader.boot.assert_not_called()
+            self.assertEqual(tool.call_args.args[2], 921600)
+            reader.boot.side_effect = None
+            self.assertEqual(app.guided_flash_table(LEGACY, Path("esptool"), lambda line: None), ("blank", "mac"))
+            reader.boot.assert_called_once()
+            reader.boot.reset_mock()
+            reader.identity.side_effect = RuntimeError("original identity failure")
+            with self.assertRaisesRegex(RuntimeError, "original identity failure"):
+                app.guided_flash_table(LEGACY, Path("esptool"), lambda line: None)
+            reader.boot.assert_not_called()
+
+    def test_guided_migration_uses_flash_baud(self):
+        job = app.Job(id="baud-test", type="guided", title="Test")
+        plan = {"action": "migration", "source": "release_idf6", "version": "1.71.0"}
+        with (patch.object(app, "guided_check_binding"),
+              patch.object(app, "migration_job") as migrate):
+            app.guided_run(job, LEGACY, plan)
+            self.assertEqual(migrate.call_args.args[4], 921600)
+
     @patch.object(app.STATE.jobs, "snapshot", return_value=[])
     def test_wifi_scan_poll_keeps_the_bound_port_without_restarting(self, _snapshot):
         request = {"kind": "setup", "action": "scan", "device": LEGACY}
@@ -34,6 +64,68 @@ class StartAssistantTests(unittest.TestCase):
             self.assertEqual([call.args for call in scan.call_args_list], [("", True, "COM4"), ("", False, "COM4")])
             discover.assert_called_once_with("setup")
             check_binding.assert_called_once_with(LEGACY)
+
+    @patch.object(app.STATE.jobs, "snapshot", return_value=[])
+    def test_blank_setup_through_request_ignores_network_and_other_usb(self, _snapshot):
+        other = {"port": "COM5", "deviceId": "other", "name": "USB modem"}
+        with (patch.object(app, "list_serial_ports", return_value=[USB, other]),
+              patch.object(app.STATE, "active_serial_config", return_value=None),
+              patch.object(app, "serial_firmware_version", return_value={}) as serial,
+              patch.object(app, "guided_network_addresses") as network,
+              patch.object(app, "ensure_esptool_available"),
+              patch.object(app, "guided_flash_table", return_value=("blank", "mac")),
+              patch.object(app, "guided_setup_package", return_value={"action": "install"})):
+            request = {"kind": "setup", "action": "probe", "port": "COM4"}
+            result = app.guided_request(request)
+            self.assertEqual(result["plan"], {"action": "install"})
+            self.assertEqual(result["device"]["port"], "COM4")
+            self.assertEqual(result["device"]["mac"], "mac")
+            serial.assert_called_once_with("COM4", timeout=3)
+            network.assert_not_called()
+            self.assertEqual(app.guided_request({**request, "action": "verify", "device": result["device"]})["port"], "COM4")
+            with self.assertRaisesRegex(RuntimeError, "guided_device_changed"):
+                app.guided_request({**request, "port": "COM9"})
+
+    @patch.object(app.STATE.jobs, "snapshot", return_value=[])
+    def test_unknown_setup_requires_confirmation_and_preserves_chip_binding(self, _snapshot):
+        device = {**LEGACY, "firmware": "", "base_url": "", "mac": "mac"}
+        plan = {"action": "reset", "source": "release_idf6", "version": "1.71.0"}
+        with (patch.object(app, "guided_unique_device", side_effect=lambda *args: {k: v for k, v in device.items() if k != "mac"}),
+              patch.object(app, "ensure_esptool_available"),
+              patch.object(app, "guided_flash_table", return_value=("unknown", "mac")) as table,
+              patch.object(app, "guided_setup_package", return_value=plan),
+              patch.object(app.STATE.jobs, "create") as create,
+              patch.object(app, "run_job") as run):
+            request = {"kind": "setup", "device": device}
+            self.assertEqual(app.guided_request({**request, "action": "prepare_reset"}), plan)
+            with self.assertRaisesRegex(RuntimeError, "guided_erase_confirmation"):
+                app.guided_request({**request, "action": "start", "plan": plan})
+            create.assert_not_called()
+            app.guided_request({**request, "action": "start", "plan": plan, "confirm_erase": True})
+            run.assert_called_once()
+            table.return_value = ("unknown", "other-mac")
+            with self.assertRaisesRegex(RuntimeError, "guided_device_changed"):
+                app.guided_request({**request, "action": "start", "plan": plan, "confirm_erase": True})
+            self.assertEqual(run.call_count, 1)
+
+    def test_unknown_flash_only_erased_in_reset_and_changed_chip_is_rejected(self):
+        device = {**LEGACY, "firmware": "", "base_url": "", "mac": "mac"}
+        job = app.Job(id="reset-test", type="guided", title="Test")
+        with (patch.object(app, "ensure_esptool_available"),
+              patch.object(app, "guided_check_binding"),
+              patch.object(app, "guided_flash_table", return_value=("unknown", "mac")) as table,
+              patch.object(app, "flash_job") as flash):
+            for action in ("install", "usb"):
+                with self.assertRaisesRegex(RuntimeError, "guided_device_changed"):
+                    app.guided_flash_package(job, device, {"action": action, "source": "release_idf6"}, Path("package"))
+            flash.assert_not_called()
+            app.guided_flash_package(job, device, {"action": "reset", "source": "release_idf6"}, Path("package"))
+            self.assertTrue(flash.call_args.args[6])
+            self.assertFalse(table.call_args.kwargs["reboot"])
+            table.return_value = ("unknown", "other-mac")
+            with self.assertRaisesRegex(RuntimeError, "guided_device_changed"):
+                app.guided_flash_package(job, device, {"action": "reset", "source": "release_idf6"}, Path("package"))
+            self.assertEqual(flash.call_count, 1)
 
     def test_usb_and_network_view_of_same_device_count_once(self):
         online = {"base_url": BASE, "firmware": "Brautomat32 V 1.66.6"}
@@ -160,15 +252,15 @@ class StartAssistantTests(unittest.TestCase):
                 idle.side_effect = None
                 app.guided_run(job, LEGACY, plan)
                 prepare.assert_called_with(job, "release_idf6", True)
-                flash.assert_called_once_with(job, "COM4", 460800, "open", str(package), "", True, True,
+                flash.assert_called_once_with(job, "COM4", 921600, "open", str(package), "", True, True,
                                               source_firmware=LEGACY["firmware"], guided_device=LEGACY)
 
     def test_unknown_flash_is_never_overwritten_as_blank(self):
         with patch.object(app, "ensure_esptool_available"), \
                 patch.object(app, "guided_flash_table", return_value=("legacy", "mac")), \
                 patch.object(app, "guided_release") as remote:
-            with self.assertRaisesRegex(RuntimeError, "guided_unknown_firmware"):
-                app.guided_target("setup", {**LEGACY, "firmware": ""})
+            self.assertEqual(app.guided_target("setup", {**LEGACY, "firmware": ""}),
+                             {"action": "setup_unknown"})
             remote.assert_not_called()
 
     def test_development_reset_stages_complete_archive_and_bypasses_github(self):

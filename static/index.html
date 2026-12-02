@@ -20,7 +20,7 @@
   </div>
   <header class="hero">
     <div>
-      <h1 id="title">Brautomat32 ServiceTool V 2.1.1</h1>
+      <h1 id="title">Brautomat32 ServiceTool V 2.1.2</h1>
     </div>
     <div class="hero-actions">
       <div id="workspaceConnections" class="workspace-connections" hidden>
@@ -127,6 +127,10 @@
         </section>
         <div id="startAssistant" class="card" aria-labelledby="startAssistantTitle" hidden>
           <h2 id="startAssistantTitle"></h2>
+          <div id="startUsb" hidden>
+            <label id="startUsbLabel" for="startUsbPort">USB-Anschluss</label>
+            <select id="startUsbPort"></select>
+          </div>
           <p id="startDevice" class="muted"></p>
           <p id="startStatus" role="status"></p>
           <p id="startError" class="warning" role="alert"></p>

@@ -4,15 +4,18 @@
 
 - Follow the current user task and existing explicit preferences. These
   instructions describe procedures; they do not authorize running every step.
-- Do not automatically append version changes, changelog edits, builds,
-  deployment, application startup, extra backups, commits or publication.
-  Previously authorized work does not require repeated confirmation.
+- Version bumps, builds, packaging, deployment, application startup,
+  device access, extra backups, commits and publication require authorization
+  for the respective action. Previously authorized work can proceed.
+  Record relevant development changes in the local internal changelog when
+  the checkout rules require it.
 - Read relevant sources before changing behavior. If requirements remain
   unclear or sources conflict, ask before making the dependent change.
   Do not guess; lack of a reply is not approval.
-- Agree on additional checks, including regression tests, before running them.
-  State their purpose and scope. Required release checks still apply to a
-  release; an unperformed check must not be reported as passed.
+- For an approved change, run the relevant existing host tests and static
+  checks locally when they need no device, external service or product data
+  changes. Agree on the scope of additional checks. Required release checks
+  still apply to a release. Report checks as passed only after they pass.
 - Report only observed results. Distinguish source changes, built packages,
   deployed installations, automated tests and hardware acceptance.
 - Preserve unrelated changes and user data. Deployment does not imply
@@ -60,10 +63,11 @@ step does not authorize the remaining steps.
 - When preparing a new version before its packages exist, clear the platform
   download URLs and SHA256 values in `version.json`. The release workflow fills
   them from verified assets. Never advertise a new version using old binaries.
-- Unit tests include frontend contract tests when Node.js is available. When
-  local verification is agreed, use `node tests/frontend_regressions.js` and
-  `python -m unittest discover -s tests` as appropriate to that scope.
-  Device acceptance remains separate.
+- Unit tests include frontend contract tests when Node.js is available.
+  Use `node tests/frontend_regressions.js` or the relevant Python unit tests
+  for targeted local verification. Use `python -m unittest discover -s tests`
+  for the full Python suite when that scope is appropriate. Device acceptance
+  remains separate.
 
 - `build_servicetool.cmd` builds only `Windows`.
 - The Windows job uses `build_servicetool_windows_release.ps1` to package
@@ -132,7 +136,9 @@ hides it, regardless of the development environment.
 
 ## Migration packages
 
-ServiceApp migration uses existing firmware binaries and a mandatory verified
-full flash backup. See [MIGRATION.md](MIGRATION.md) for firmware sources,
-supported devices and recovery. Outstanding hardware acceptance work is tracked
-in [tasks/ACTIVE.md](tasks/ACTIVE.md). Unit tests alone do not qualify a release.
+The regular ServiceApp migration uses existing firmware binaries and a
+verified configuration backup from the device API. Restoring an older full
+flash backup follows a separate USB recovery procedure with readback
+verification. See [MIGRATION.md](MIGRATION.md) for supported devices,
+packages and recovery. Outstanding hardware acceptance work is tracked in
+[tasks/ACTIVE.md](tasks/ACTIVE.md). Unit tests alone do not qualify a release.

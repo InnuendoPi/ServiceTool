@@ -112,6 +112,26 @@ class Device:
 
 
 class MigrationTests(unittest.TestCase):
+    def test_windows_esptool_gets_hidden_console_and_posix_no_flags(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        startup = SimpleNamespace(dwFlags=0, wShowWindow=1)
+        with (patch.object(m.os, "name", "nt"),
+              patch.object(m.subprocess, "STARTUPINFO", return_value=startup, create=True),
+              patch.object(m.subprocess, "STARTF_USESHOWWINDOW", 1, create=True),
+              patch.object(m.subprocess, "CREATE_NEW_CONSOLE", 16, create=True)):
+            options = m.esptool_process_options()
+            self.assertEqual(options["creationflags"], 16)
+            self.assertEqual(options["startupinfo"].wShowWindow, 0)
+            self.assertEqual(options["startupinfo"].dwFlags & 1, 1)
+        with patch.object(m.os, "name", "posix"):
+            self.assertEqual(m.esptool_process_options(), {})
+        tool = m.Esptool(Path("esptool"), "COM3", 921600, lambda line: None)
+        with (patch.object(m, "esptool_process_options", return_value={"creationflags": 16}),
+              patch.object(m.subprocess, "run", return_value=Mock(returncode=0, stdout="ok")) as run):
+            self.assertEqual(tool.command("flash-id"), "ok")
+            self.assertEqual(run.call_args.kwargs["creationflags"], 16)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.1.2
+
+- Startet esptool unter Windows in einer eigenen unsichtbaren Konsole,
+  unabhängig von der Startumgebung des ServiceTools.
+- USB-Assistenten verwenden 921600 Baud.
+- Der Einrichtungsassistent bietet eine USB-Portauswahl für ESP32 ohne
+  Brautomat-Firmware. Andere Netzwerkgeräte blockieren die Einrichtung
+  des ausgewählten USB-Geräts nicht mehr.
+- Unbekannter Flashinhalt kann nach ausdrücklicher Löschbestätigung
+  durch eine neue Installation ersetzt werden.
+- Vermeidet den zusätzlichen Neustart zwischen Partitionsprüfung und
+  Flashen. Ursprüngliche Prüffehler bleiben erhalten.
+- Nach einem Fehler vor dem Schreiben kann die Geräteprüfung erneut
+  gestartet werden.
+
 ## 2.1.1
 
 - Bei der Migration der IDF5-Beta wählen beide Firmware-Assistenten
