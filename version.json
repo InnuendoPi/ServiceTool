@@ -2,20 +2,20 @@
   "tool": "Brautomat32 ServiceTool",
   "version": "2.1.3",
   "released_at": "2026-12-03",
-  "notes": "Ergänzt die Debug-Ausgabe im Assistenten und korrigiert die manuelle USB-Installation.",
+  "notes": "Erg\u00e4nzt die Debug-Ausgabe im Assistenten und korrigiert die manuelle USB-Installation.",
   "windows": {
     "filename": "Brautomat32ServiceTool-win.zip",
-    "url": "",
-    "sha256": ""
+    "url": "https://github.com/InnuendoPi/ServiceTool/releases/download/v2.1.3/Brautomat32ServiceTool-win.zip",
+    "sha256": "135bc2d31c601f016ae78d71b6b71a10112e4789388441cb7283c069b90ada2b"
   },
   "linux": {
     "filename": "Brautomat32ServiceTool-linux.zip",
-    "url": "",
-    "sha256": ""
+    "url": "https://github.com/InnuendoPi/ServiceTool/releases/download/v2.1.3/Brautomat32ServiceTool-linux.zip",
+    "sha256": "af17054adfd69064c5923c1730626048e849f36ad73e4ebd1a0236127964d9b4"
   },
   "macos": {
     "filename": "Brautomat32ServiceTool-macos.zip",
-    "url": "",
-    "sha256": ""
+    "url": "https://github.com/InnuendoPi/ServiceTool/releases/download/v2.1.3/Brautomat32ServiceTool-macos.zip",
+    "sha256": "8090305883b747c88c523981b5e710098aa1bbcdf70bee4009be1eba226ce230"
   }
 }
