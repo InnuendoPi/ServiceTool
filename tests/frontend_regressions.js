@@ -448,7 +448,7 @@ require('./port_selection_regressions.js');
   const state = {};
   const ctx = vm.createContext({startState:state, startJobPhases:{package:'package', device:'device', erase:'erase', write:'write'},
     api:async()=>phases.shift(), renderStart(){observed.push([state.message, state.progress]);},
-    sleep:async()=>{}, verifyStartJob:async()=>{}});
+    sleep:async()=>{}, debugEnabled:()=>false, verifyStartJob:async()=>{}});
   vm.runInContext(wizard.slice(wizard.indexOf('async function watchStartJob('), wizard.indexOf('function startVersion(')), ctx);
   await vm.runInContext('watchStartJob("job")', ctx);
   assert.deepEqual(observed, [['package', null], ['device', null], ['erase', null], ['write', 100]]);
@@ -508,7 +508,7 @@ require('./port_selection_regressions.js');
       if (action === 'backup') return {job_id:'backup'};
       return action === 'verify' ? state.device : {action:'reset', version:'1.71.0'};
     },
-    waitForConfigBackup:async id=>{assert.equal(id,'backup'); return 'backup.json';},
+    debugEnabled:()=>false, waitForConfigBackup:async id=>{assert.equal(id,'backup'); return 'backup.json';},
     showStartWifi:async()=>{state.step='wifi';},
     finishStart(){ finished = true; },
     runStartJob:async confirmed=>jobs.push(confirmed)

@@ -124,12 +124,38 @@ function renderStart() {
   open.textContent = workspaceText("Webinterface öffnen", "Open web interface");
 }
 
+function appendAssistantLogs(lines) {
+  if (!lines?.length) return;
+  const previous = $("assistantStatus").textContent;
+  setStatus("assistantStatus", [previous, ...sanitizeStatusValue(lines)].filter(Boolean).join("\n"));
+}
+
 async function startRequest(action, extra = {}) {
-  return api("/api/start-assistant", {
-    method: "POST",
-    body: { kind: startState.kind, action, device: startState.device,
-      port: startState.kind === "setup" ? $("startUsbPort").value : "", ...extra }
-  });
+  const {kind, device} = startState;
+  const port = kind === "setup" ? $("startUsbPort").value : "";
+  const debug = debugEnabled();
+  const started = Date.now();
+  if (debug) {
+    appendTimestampedStatus("assistantStatus", `${kind}/${action} start${port ? " (" + port + ")" : ""}`);
+  }
+  try {
+    const {debug_logs, ...result} = await api("/api/start-assistant", {
+      method: "POST",
+      body: { kind, action, device, port, ...extra, debug }
+    });
+    if (debug) {
+      appendAssistantLogs(debug_logs);
+      appendTimestampedStatus("assistantStatus", `${kind}/${action} done [+${Date.now() - started} ms]`);
+    }
+    return result;
+  } catch (error) {
+    if (debug) {
+      appendAssistantLogs(error.debugLogs);
+      appendTimestampedStatus("assistantStatus",
+        `${kind}/${action} failed [+${Date.now() - started} ms]: ${sanitizeStatusValue(error.message || String(error))}`);
+    }
+    throw error;
+  }
 }
 
 async function startTask(action) {
@@ -196,7 +222,8 @@ async function probeStartDevice() {
   renderStart();
   const { device, plan } = await startRequest("probe");
   if (s.device && (s.device.port && (s.device.port !== device.port || s.device.device_id !== device.device_id)
-      || !s.device.port && s.device.base_url && s.device.base_url !== device.base_url)) {
+      || !s.device.port && s.device.base_url && s.device.base_url !== device.base_url
+      || s.device.mac && device.mac && s.device.mac !== device.mac)) {
     throw new Error("guided_device_changed");
   }
   Object.assign(s, { device, plan });
@@ -318,7 +345,7 @@ async function backupStartReset() {
   renderStart();
   try {
     const {job_id} = await startRequest("backup");
-    s.backupFile = await waitForConfigBackup(job_id);
+    s.backupFile = await waitForConfigBackup(job_id, debugEnabled() ? "assistantStatus" : undefined);
     s.next.label = ["Flash löschen und neu einrichten", "Erase flash and set up again"];
   } finally {
     s.backingUp = false;
@@ -415,6 +442,10 @@ async function resumeStartMigration() {
 async function watchStartJob(id) {
   const s = startState;
   s.jobId = id;
+  if (s.logJobId !== id) {
+    s.logJobId = id;
+    s.loggedLines = 0;
+  }
   let failures = 0;
   let job;
   for (;;) {
@@ -433,6 +464,11 @@ async function watchStartJob(id) {
       continue;
     }
     failures = 0;
+    if (debugEnabled()) {
+      const logs = job.logs || [];
+      appendAssistantLogs(logs.slice(s.loggedLines));
+      s.loggedLines = logs.length;
+    }
     s.error = "";
     const phase = startJobPhases[job.phase];
     s.progress = job.progress > 0 && (!phase || job.phase === "write") ? job.progress : null;
@@ -448,7 +484,7 @@ async function watchStartJob(id) {
   s.jobId = null;
   if (job.status === "failed") {
     s.recovery = job.result?.migration_id || s.recovery;
-    s.verifyPending = s.kind !== "backup" && !s.recovery && !["package", "device"].includes(job.phase);
+    s.verifyPending = s.kind !== "backup" && !s.recovery && !["package", "device", "erase", "write"].includes(job.phase);
     throw new Error(job.error);
   }
   s.recovery = null;

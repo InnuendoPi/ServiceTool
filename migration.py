@@ -281,16 +281,6 @@ def check_persisted_idle(data: bytes, *, require_idle: bool = True) -> None:
         raise ValueError("Persisted process or actuator state is active; migration refused")
 
 
-def esptool_process_options() -> dict:
-    """Give Windows esptool a console independent of the GUI launch context."""
-    if os.name != "nt":
-        return {}
-    startup = subprocess.STARTUPINFO()
-    startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-    startup.wShowWindow = 0  # SW_HIDE; stdout/stderr remain redirected.
-    return {"creationflags": subprocess.CREATE_NEW_CONSOLE, "startupinfo": startup}
-
-
 class Esptool:
     def __init__(self, executable: Path, port: str, baud: int, log):
         self.executable, self.port, self.baud, self.log = executable, port, baud, log
@@ -303,7 +293,7 @@ class Esptool:
         # A bounded subprocess cannot retain the serial port indefinitely.
         result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 text=True, errors="replace", timeout=600,
-                                env={**os.environ, "NO_COLOR": "1"}, **esptool_process_options())
+                                env={**os.environ, "NO_COLOR": "1"})
         self.log(result.stdout)
         if result.returncode:
             raise RuntimeError(f"esptool {args[0]} failed; device is not restarted")

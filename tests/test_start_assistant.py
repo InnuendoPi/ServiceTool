@@ -23,7 +23,7 @@ class StartAssistantTests(unittest.TestCase):
         runtime.start()
         self.addCleanup(runtime.stop)
 
-    def test_preflash_check_does_not_reconnect_to_boot_and_probe_still_reboots(self):
+    def test_flash_table_does_not_reconnect_to_boot(self):
         with (patch.object(app, "guided_check_binding"),
               patch.object(app, "prepare_esptool_serial_handover"),
               patch.object(app, "exclusive_serial_access"),
@@ -32,14 +32,10 @@ class StartAssistantTests(unittest.TestCase):
             reader.identity.return_value = "mac"
             reader.read.return_value = b"\xff" * 4096
             reader.boot.side_effect = RuntimeError("flash-id connection lost")
-            self.assertEqual(app.guided_flash_table(LEGACY, Path("esptool"), lambda line: None, reboot=False),
+            self.assertEqual(app.guided_flash_table(LEGACY, Path("esptool"), lambda line: None),
                              ("blank", "mac"))
             reader.boot.assert_not_called()
             self.assertEqual(tool.call_args.args[2], 921600)
-            reader.boot.side_effect = None
-            self.assertEqual(app.guided_flash_table(LEGACY, Path("esptool"), lambda line: None), ("blank", "mac"))
-            reader.boot.assert_called_once()
-            reader.boot.reset_mock()
             reader.identity.side_effect = RuntimeError("original identity failure")
             with self.assertRaisesRegex(RuntimeError, "original identity failure"):
                 app.guided_flash_table(LEGACY, Path("esptool"), lambda line: None)
@@ -68,15 +64,22 @@ class StartAssistantTests(unittest.TestCase):
     @patch.object(app.STATE.jobs, "snapshot", return_value=[])
     def test_blank_setup_through_request_ignores_network_and_other_usb(self, _snapshot):
         other = {"port": "COM5", "deviceId": "other", "name": "USB modem"}
+
+        def read_table(_device, _executable, log):
+            log("esptool: flash-id")
+            return "blank", "mac"
+
         with (patch.object(app, "list_serial_ports", return_value=[USB, other]),
               patch.object(app.STATE, "active_serial_config", return_value=None),
               patch.object(app, "serial_firmware_version", return_value={}) as serial,
               patch.object(app, "guided_network_addresses") as network,
               patch.object(app, "ensure_esptool_available"),
-              patch.object(app, "guided_flash_table", return_value=("blank", "mac")),
+              patch.object(app, "guided_flash_table", side_effect=read_table),
               patch.object(app, "guided_setup_package", return_value={"action": "install"})):
             request = {"kind": "setup", "action": "probe", "port": "COM4"}
-            result = app.guided_request(request)
+            logs = []
+            result = app.guided_request(request, logs.append)
+            self.assertEqual(logs, ["esptool: flash-id"])
             self.assertEqual(result["plan"], {"action": "install"})
             self.assertEqual(result["device"]["port"], "COM4")
             self.assertEqual(result["device"]["mac"], "mac")
@@ -121,7 +124,6 @@ class StartAssistantTests(unittest.TestCase):
             flash.assert_not_called()
             app.guided_flash_package(job, device, {"action": "reset", "source": "release_idf6"}, Path("package"))
             self.assertTrue(flash.call_args.args[6])
-            self.assertFalse(table.call_args.kwargs["reboot"])
             table.return_value = ("unknown", "other-mac")
             with self.assertRaisesRegex(RuntimeError, "guided_device_changed"):
                 app.guided_flash_package(job, device, {"action": "reset", "source": "release_idf6"}, Path("package"))

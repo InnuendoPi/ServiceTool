@@ -20,7 +20,7 @@
   </div>
   <header class="hero">
     <div>
-      <h1 id="title">Brautomat32 ServiceTool V 2.1.2</h1>
+      <h1 id="title">Brautomat32 ServiceTool V 2.1.3</h1>
     </div>
     <div class="hero-actions">
       <div id="workspaceConnections" class="workspace-connections" hidden>
@@ -168,6 +168,14 @@
           </div>
         </div>
       </div>
+      <section class="card span-2 debug-panel">
+        <h2 id="assistantStatusTitle">Status</h2>
+        <pre id="assistantStatus" class="output"></pre>
+        <div class="actions logging-actions">
+          <button id="assistantStatusClearBtn" class="danger" type="button">Clear log</button>
+          <button id="assistantStatusCopyBtn" class="primary" type="button">Copy to clip</button>
+        </div>
+      </section>
     </section>
 
     <section class="tab-panel span-2 firmware-panel active" data-panel="firmware">

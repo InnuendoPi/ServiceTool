@@ -1,21 +1,21 @@
 {
   "tool": "Brautomat32 ServiceTool",
-  "version": "2.1.2",
-  "released_at": "2026-12-02",
-  "notes": "Korrigiert die USB-Auswahl und den Flash-Ablauf bei der ESP32-Ersteinrichtung.",
+  "version": "2.1.3",
+  "released_at": "2026-12-03",
+  "notes": "Ergänzt die Debug-Ausgabe im Assistenten und korrigiert die manuelle USB-Installation.",
   "windows": {
     "filename": "Brautomat32ServiceTool-win.zip",
-    "url": "https://github.com/InnuendoPi/ServiceTool/releases/download/v2.1.2/Brautomat32ServiceTool-win.zip",
-    "sha256": "df7f78a5b679bd6e6559c91b37fd9d4853e58fd1d13e92c32b25254fdd8d373d"
+    "url": "",
+    "sha256": ""
   },
   "linux": {
     "filename": "Brautomat32ServiceTool-linux.zip",
-    "url": "https://github.com/InnuendoPi/ServiceTool/releases/download/v2.1.2/Brautomat32ServiceTool-linux.zip",
-    "sha256": "a0eff9e20d228b510c6068813d5126c93f09c4f170e3ca92651767f42970f3ff"
+    "url": "",
+    "sha256": ""
   },
   "macos": {
     "filename": "Brautomat32ServiceTool-macos.zip",
-    "url": "https://github.com/InnuendoPi/ServiceTool/releases/download/v2.1.2/Brautomat32ServiceTool-macos.zip",
-    "sha256": "470da00c3ed176454093666dc05860ce708d453666ef16d05073092aecd01382"
+    "url": "",
+    "sha256": ""
   }
 }

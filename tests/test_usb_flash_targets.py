@@ -36,14 +36,14 @@ class UsbFlashTargetsTests(unittest.TestCase):
                             patch.object(app, "prepare_esptool_serial_handover", return_value={}), \
                             patch.object(app, "exclusive_serial_access", return_value=nullcontext()), \
                             patch.object(app.STATE, "append_serial_line"), \
-                            patch.object(migration, "esptool_process_options", return_value={"creationflags": 16}), \
                             patch.object(app.subprocess, "Popen", return_value=Mock(stdout=[], wait=Mock(return_value=0))) as spawn:
                         app.flash_job(app.Job("test", "flash", "Test"), "MOCK", 115200,
                                       "open", str(root), "", erase, littlefs,
                                       source_firmware="1.66.0" if root == self.modern else "1.70.4")
                         self.assertEqual(spawn.call_count, 2 if erase else 1)
                         for call in spawn.call_args_list:
-                            self.assertEqual(call.kwargs["creationflags"], 16)
+                            self.assertNotIn("creationflags", call.kwargs)
+                            self.assertNotIn("startupinfo", call.kwargs)
                         if erase:
                             self.assertIn("erase-flash", spawn.call_args_list[0].args[0])
                         command = spawn.call_args.args[0]
@@ -54,6 +54,22 @@ class UsbFlashTargetsTests(unittest.TestCase):
                             expected.append((0x350000, "Littlefs.bin"))
                         self.assertEqual(pairs, [value for offset, name in expected
                                                 for value in (hex(offset), str(root / name))])
+
+    def test_reports_esptool_error_and_stops_after_failed_erase(self):
+        for erase in (False, True):
+            with self.subTest(erase=erase), \
+                    patch.object(app, "ensure_esptool_available", return_value=Path("MOCK")), \
+                    patch.object(app, "prepare_esptool_serial_handover", return_value={}), \
+                    patch.object(app, "exclusive_serial_access", return_value=nullcontext()), \
+                    patch.object(app.STATE, "append_serial_line"), \
+                    patch.object(app.subprocess, "Popen", return_value=Mock(
+                        stdout=["Hard resetting via RTS pin...\n", "ERROR: Serial connection lost\n"],
+                        wait=Mock(return_value=2))) as spawn:
+                with self.assertRaisesRegex(RuntimeError, "^Serial connection lost$"):
+                    app.flash_job(app.Job("test", "flash", "Test"), "MOCK", 921600,
+                                  "open", str(self.modern), "", erase, True)
+                spawn.assert_called_once()
+                self.assertIn("erase-flash" if erase else "write-flash", spawn.call_args.args[0])
 
     def test_normal_legacy_flash_does_not_write_app1(self):
         for version in ("1.66.0", "1.66.99", ""):

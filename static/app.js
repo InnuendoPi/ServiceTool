@@ -108,7 +108,6 @@ const I18N = {
     flashUsbMissing: "Brautomat per USB anschließen und den Anschluss auswählen.",
     flashUsbProfileMissing: "Gespeicherter USB-Anschluss nicht verfügbar:",
     flashUsbMismatch: "USB und Netzwerkadresse gehören zu verschiedenen Brautomaten. Prüfe die Zuordnung.",
-    flashUsbCheck: "Der Brautomat am gewählten USB-Anschluss ist noch nicht bestätigt.",
     flashUsbChecking: "USB-Verbindung wird geprüft …",
     flashEraseWithFs: "Der Flash wird vollständig gelöscht. Anschließend werden Firmware und Dateisystem aus dem Paket geschrieben.",
     flashEraseWithoutFs: "Der Flash wird vollständig gelöscht. Das Dateisystem wird nicht neu geschrieben.",
@@ -315,7 +314,6 @@ const I18N = {
     flashUsbMissing: "Connect Brautomat via USB and select its port.",
     flashUsbProfileMissing: "Saved USB port unavailable:",
     flashUsbMismatch: "The USB port and network address belong to different Brautomats. Check the assignment.",
-    flashUsbCheck: "Brautomat on the selected USB port has not been verified yet.",
     flashUsbChecking: "Checking USB connection …",
     flashEraseWithFs: "All flash data will be erased. The firmware and file system from the package will then be written.",
     flashEraseWithoutFs: "All flash data will be erased. The file system will not be rewritten.",
@@ -554,7 +552,7 @@ I18N.en.maintenanceReason_line_too_long = "Maintenance command too long";
 
 let currentLang = "en";
 let appConfig = {
-  service_tool_version: "2.1.2",
+  service_tool_version: "2.1.3",
   language: "en",
   appearance: "light",
   debug_output: false,
@@ -614,7 +612,7 @@ function hideTestRunnerViaQuery() {
   return new URLSearchParams(window.location.search).get("hide_test") === "1";
 }
 function serviceToolTitle() {
-  return `Brautomat32 ServiceTool V ${appConfig.service_tool_version || "2.1.2"}`;
+  return `Brautomat32 ServiceTool V ${appConfig.service_tool_version || "2.1.3"}`;
 }
 
 function queueDeferredLoad(taskName, fn, delayMs = 0) {
@@ -855,7 +853,9 @@ async function api(path, options = {}) {
       signal: controller?.signal
     });
     const json = await res.json();
-    if (!res.ok) throw Object.assign(new Error(json.error || JSON.stringify(json)), {status: res.status});
+    if (!res.ok) throw Object.assign(new Error(json.error || JSON.stringify(json)), {
+      status: res.status, debugLogs: json.debug_logs
+    });
     return json;
   } catch (err) {
     if (controller?.signal.aborted) {
@@ -986,6 +986,7 @@ function applyLanguage() {
   updateActiveProcessState(lastDeviceStatus);
   refreshSortableHeaders();
   [
+    "assistantStatusClearBtn",
     "firmwareStatusClearBtn",
     "managementStatusClearBtn",
     "backupRestoreStatusClearBtn",
@@ -996,6 +997,7 @@ function applyLanguage() {
     if (node) node.innerHTML = '<i class="icon-trash-o button-icon" aria-hidden="true"></i>';
   });
   [
+    "assistantStatusCopyBtn",
     "firmwareStatusCopyBtn",
     "managementStatusCopyBtn",
     "backupRestoreStatusCopyBtn",
@@ -1112,11 +1114,13 @@ function applyButtonTooltips() {
     serialAutoscrollBtn: "serialAutoscrollTooltip",
     serialRebootBtn: "serialRebootBtn",
     serialCopyBtn: "serialCopyBtn",
+    assistantStatusClearBtn: "statusClearBtn",
     firmwareStatusClearBtn: "statusClearBtn",
     managementStatusClearBtn: "statusClearBtn",
     backupRestoreStatusClearBtn: "statusClearBtn",
     testRunnerStatusClearBtn: "statusClearBtn",
     migrationStatusClearBtn: "statusClearBtn",
+    assistantStatusCopyBtn: "statusCopyBtn",
     firmwareStatusCopyBtn: "statusCopyBtn",
     managementStatusCopyBtn: "statusCopyBtn",
     backupRestoreStatusCopyBtn: "statusCopyBtn",
@@ -3347,9 +3351,6 @@ function flashUsbIssue() {
   }
   if (lastDeviceStatus?.serial_port === port && lastDeviceStatus.serial_mismatch) return text("flashUsbMismatch");
   if ($("deviceConnectionState").dataset.state === "checking") return text("flashUsbChecking");
-  if (!managementServiceActive() && (lastDeviceStatus?.serial_port !== port || lastDeviceStatus.serial_confirmed !== true)) {
-    return text("flashUsbCheck");
-  }
   return "";
 }
 
@@ -3379,8 +3380,8 @@ function flashBackupTarget() {
   return { url, key: JSON.stringify([port, url, lastDeviceStatus.resolved_ip, lastDeviceStatus.firmware]) };
 }
 
-async function waitForConfigBackup(jobId) {
-  const job = await watchJobToTarget(jobId, "backupRestoreStatus");
+async function waitForConfigBackup(jobId, statusId = "backupRestoreStatus") {
+  const job = await watchJobToTarget(jobId, statusId);
   if (job.status !== "done" || !job.result?.backup_file) {
     throw new Error(job.error || (currentLang === "de" ? "Sicherung konnte nicht bestätigt werden." : "Backup could not be verified."));
   }
@@ -4165,7 +4166,8 @@ async function startFlash() {
         base_url: managementDeviceUrl(),
         baud: Number($("baudSelect").value),
         package_source: $("packageSource").value,
-        source_firmware: lastDeviceStatus?.firmware || "",
+        source_firmware: lastDeviceStatus?.serial_confirmed && lastDeviceStatus.serial_port === $("portSelect").value
+          ? lastDeviceStatus.firmware || "" : "",
         package_ref: selectedPackageRef(),
         package_dir: $("packageDir").value,
         erase_flash: erase,
@@ -5261,11 +5263,13 @@ function attachEvents() {
   $("telegrafClearBtn").addEventListener("click", () => clearTelegrafLog().catch(console.error));
   $("telegrafCopyBtn").addEventListener("click", () => copyOutputLog("telegrafLog").catch(console.error));
   [
+    ["assistantStatusClearBtn", () => clearOutputLog("assistantStatus")],
     ["firmwareStatusClearBtn", () => clearOutputLog("firmwareStatus")],
     ["managementStatusClearBtn", () => clearOutputLog("managementStatus")],
     ["backupRestoreStatusClearBtn", () => clearOutputLog("backupRestoreStatus")],
     ["testRunnerStatusClearBtn", () => clearOutputLog("testRunnerStatus")],
     ["migrationStatusClearBtn", () => clearOutputLog("migrationStatus")],
+    ["assistantStatusCopyBtn", () => copyOutputLog("assistantStatus")],
     ["firmwareStatusCopyBtn", () => copyOutputLog("firmwareStatus")],
     ["managementStatusCopyBtn", () => copyOutputLog("managementStatus")],
     ["backupRestoreStatusCopyBtn", () => copyOutputLog("backupRestoreStatus")],

@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.1.3
+
+- Der Tab **Assistenten** zeigt mit aktivierter Debug-Ausgabe denselben
+  Statusbereich wie der Firmware-Tab, einschließlich Kopieren und Leeren.
+- Manuelle USB-Installation ist auch auf einem ESP32 ohne laufende
+  Brautomat-Firmware möglich. USB-Profilkonflikte sperren die Installation
+  weiterhin. Vor dem Löschen oder Schreiben von LittleFS ohne bestätigte
+  Sicherung fragt das Tool nach.
+- Der Einrichtungsassistent prüft den Flash ohne zusätzlichen
+  Verbindungsaufbau zum Neustart. Nach einem Lösch- oder Schreibfehler
+  kann die Geräteprüfung erneut gestartet werden. Konkrete esptool-Fehler
+  werden angezeigt.
+- Entfernt die erzwungene unsichtbare Windows-Konsole für esptool.
+
 ## 2.1.2
 
 - Startet esptool unter Windows in einer eigenen unsichtbaren Konsole,

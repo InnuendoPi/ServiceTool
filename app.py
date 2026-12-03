@@ -115,7 +115,7 @@ DEFAULT_PORT = 8765
 DEFAULT_DEVICE_URL = "http://brautomat.local"
 PORT = DEFAULT_PORT
 SERIAL_POLL_DELAY = 0.15
-SERVICE_TOOL_VERSION = "2.1.2"
+SERVICE_TOOL_VERSION = "2.1.3"
 ESPTOOL_VERSION = "5.7.0"  # Pin downloads and local selection to this version.
 ESPTOOL_DOWNLOAD_LOCK = threading.Lock()
 ESPTOOL_SELECTED_PATH = None
@@ -5516,16 +5516,18 @@ def flash_job(
                 stderr=subprocess.STDOUT,
                 text=True,
                 cwd=str(DATA_ROOT),
-                **migration_engine.esptool_process_options(),
             )
             assert erase_process.stdout is not None
+            error_detail = ""
             for line in erase_process.stdout:
                 clean = line.rstrip()
+                if clean.startswith("ERROR:"):
+                    error_detail = clean.removeprefix("ERROR:").strip()
                 job.log(clean)
                 STATE.append_serial_line(clean)
             erase_rc = erase_process.wait()
             if erase_rc != 0:
-                raise RuntimeError(f"esptool erase-flash failed with exit code {erase_rc}")
+                raise RuntimeError(error_detail or f"esptool erase-flash failed with exit code {erase_rc}")
             job.set_progress(8)
 
         args = [
@@ -5560,17 +5562,19 @@ def flash_job(
             stderr=subprocess.STDOUT,
             text=True,
             cwd=str(DATA_ROOT),
-            **migration_engine.esptool_process_options(),
         )
         assert process.stdout is not None
+        error_detail = ""
         for line in process.stdout:
             clean = line.rstrip()
+            if clean.startswith("ERROR:"):
+                error_detail = clean.removeprefix("ERROR:").strip()
             update_flash_progress(job, clean, flash_files, progress_state)
             job.log(clean)
             STATE.append_serial_line(clean)
         rc = process.wait()
         if rc != 0:
-            raise RuntimeError(f"esptool failed with exit code {rc}")
+            raise RuntimeError(error_detail or f"esptool failed with exit code {rc}")
         job.set_progress(100)
         job.set_current_file(None)
         STATE.append_serial_line("Firmware flash completed")
@@ -5643,7 +5647,6 @@ def backup_firmware_job(job: Job, base_url: str, port: str, baud: int) -> dict[s
                 stderr=subprocess.STDOUT,
                 text=True,
                 cwd=str(DATA_ROOT),
-                **migration_engine.esptool_process_options(),
             )
             assert process.stdout is not None
             attempt_logs: list[str] = []
@@ -5989,31 +5992,26 @@ def guided_check_binding(device: dict, *, network: bool = False, reconnect: bool
     return status
 
 
-def guided_flash_table(device: dict, executable: pathlib.Path, log, *, reboot: bool = True) -> tuple[str, str]:
+def guided_flash_table(device: dict, executable: pathlib.Path, log) -> tuple[str, str]:
     guided_check_binding(device)
     prepare_esptool_serial_handover(device["port"], 115200, "Start assistant")
     with exclusive_serial_access(timeout=30), tempfile.TemporaryDirectory() as directory:
         reader = migration_engine.Esptool(executable, device["port"], 921600, log)
-        try:
-            mac = reader.identity()
-            table = reader.read(0x8000, 0x1000, pathlib.Path(directory) / "partitions.bin")
-            if table == b"\xff" * len(table):
-                header = reader.read(0x10000, 0x1000, pathlib.Path(directory) / "app-header.bin")
-                if header == b"\xff" * len(header):
-                    return "blank", mac
-            for name, layout in (("legacy", migration_engine.OLD_LAYOUT),
-                                 ("idf5", migration_engine.NEW_LAYOUT), ("idf6", migration_engine.IDF6_LAYOUT)):
-                try:
-                    migration_engine.check_layout(table, layout)
-                except ValueError:
-                    continue
-                return name, mac
-            return "unknown", mac
-        finally:
-            # Preserve the original failure instead of hiding it with a second
-            # connection attempt. Pre-flash checks leave the chip in the stub.
-            if reboot and sys.exc_info()[0] is None:
-                reader.boot()
+        # Inspect flash without an extra connection attempt to reboot.
+        mac = reader.identity()
+        table = reader.read(0x8000, 0x1000, pathlib.Path(directory) / "partitions.bin")
+        if table == b"\xff" * len(table):
+            header = reader.read(0x10000, 0x1000, pathlib.Path(directory) / "app-header.bin")
+            if header == b"\xff" * len(header):
+                return "blank", mac
+        for name, layout in (("legacy", migration_engine.OLD_LAYOUT),
+                             ("idf5", migration_engine.NEW_LAYOUT), ("idf6", migration_engine.IDF6_LAYOUT)):
+            try:
+                migration_engine.check_layout(table, layout)
+            except ValueError:
+                continue
+            return name, mac
+        return "unknown", mac
 
 
 def guided_release(source: str) -> dict:
@@ -6079,20 +6077,22 @@ def guided_configured_update_plan(device: dict, target: dict) -> dict:
     return {"action": action, "source": target["target_source"], "version": target["version"], "channel": target["type"]}
 
 
-def guided_target(kind: str, device: dict, *, reset: bool = False) -> dict:
+def guided_target(kind: str, device: dict, *, reset: bool = False, log=None) -> dict:
     version = parse_version_tuple(device["firmware"])
     if kind == "setup":
+        if log is None:
+            log = lambda message: None
         if reset:
             if not device["port"]:
                 raise RuntimeError("guided_unknown_firmware")
             if not version:
-                _, device["mac"] = guided_flash_table(device, ensure_esptool_available(None), lambda message: None)
+                _, device["mac"] = guided_flash_table(device, ensure_esptool_available(None), log)
             return guided_setup_package("reset", allow_legacy=bool(version and version < migration_engine.SERVICEAPP_MIN_VERSION))
         if version:
             return {"action": "setup_existing"}
         if device["firmware"]:
             raise RuntimeError("guided_unknown_firmware")
-        layout, mac = guided_flash_table(device, ensure_esptool_available(None), lambda message: None)
+        layout, mac = guided_flash_table(device, ensure_esptool_available(None), log)
         device["mac"] = mac
         if layout != "blank":
             return {"action": "setup_unknown"}
@@ -6206,7 +6206,7 @@ def guided_flash_package(job: Job, device: dict, plan: dict, package: pathlib.Pa
         if info is None or info["source"] != source or info["transport"] != "usb":
             raise RuntimeError("guided_package_changed")
         migration_require_idle(device["base_url"])
-    layout, mac = guided_flash_table(device, executable, job.log, reboot=False)
+    layout, mac = guided_flash_table(device, executable, job.log)
     expected = "blank" if action == "install" else ("legacy" if source in ("release", "development") else "idf6")
     allowed_layouts = ("blank", "unknown", "legacy", "idf5", "idf6") if erase_flash else (expected,)
     if layout not in allowed_layouts or (device.get("mac") and mac != device["mac"]):
@@ -6219,7 +6219,7 @@ def guided_flash_package(job: Job, device: dict, plan: dict, package: pathlib.Pa
 GUIDED_LOCK = threading.Lock()
 
 
-def guided_request(data: dict) -> dict:
+def guided_request(data: dict, log=None) -> dict:
     kind, action = data.get("kind"), data.get("action")
     if kind not in ("setup", "update", "migration", "backup"):
         raise ValueError("Unknown assistant")
@@ -6245,7 +6245,7 @@ def guided_request(data: dict) -> dict:
             if kind == "backup":
                 plan = {"action": "backup" if device["base_url"] else "backup_connection"}
             else:
-                plan = guided_target(kind, device)
+                plan = guided_target(kind, device, log=log)
             return {"device": device, "plan": plan}
         device = data["device"]
         if action == "verify":
@@ -6276,7 +6276,7 @@ def guided_request(data: dict) -> dict:
             if action == "prepare_reset":
                 if kind != "setup":
                     raise ValueError("Flash reset is only available in setup")
-                return guided_target(kind, current, reset=True)
+                return guided_target(kind, current, reset=True, log=log)
             if action == "backup":
                 if kind not in ("setup", "backup") or not current["base_url"] or (kind == "setup" and not current["port"]):
                     raise RuntimeError("guided_network_required")
@@ -6287,9 +6287,9 @@ def guided_request(data: dict) -> dict:
             if requested.get("action") == "reset":
                 if kind != "setup" or data.get("confirm_erase") is not True:
                     raise RuntimeError("guided_erase_confirmation")
-                plan = guided_target(kind, current, reset=True)
+                plan = guided_target(kind, current, reset=True, log=log)
             else:
-                plan = guided_target(kind, current)
+                plan = guided_target(kind, current, log=log)
             if plan != requested or plan["action"] not in ("install", "reset", "usb", "web", "migration"):
                 raise RuntimeError("guided_package_changed")
             if current.get("mac") != device.get("mac"):
@@ -7023,6 +7023,7 @@ body .panel pre { max-width: 100%; overflow-x: auto; }
 
     def do_POST(self) -> None:  # noqa: N802
         path = parse.urlparse(self.path).path
+        debug_fields = {}
         try:
             if MIGRATION_LOCK.locked() and path.startswith((
                 "/api/wifi/", "/api/flash", "/api/firmware/backup", "/api/firmware/update/start",
@@ -7113,11 +7114,18 @@ body .panel pre { max-width: 100%; overflow-x: auto; }
                 return
             if path == "/api/start-assistant":
                 try:
-                    self._send_json(guided_request(self._read_json()))
+                    data = self._read_json()
+                    if data.get("debug") is True:
+                        logs = []
+                        debug_fields = {"debug_logs": logs}
+                        result = guided_request(data, lambda line: logs.append(f"[{now_iso()}] {line}"))
+                    else:
+                        result = guided_request(data)
+                    self._send_json({**result, **debug_fields})
                 except error.HTTPError as exc:
                     if exc.code != 404:
                         raise
-                    self._send_json({"error": "guided_no_package"}, status=404)
+                    self._send_json({"error": "guided_no_package", **debug_fields}, status=404)
                 return
             if path == "/api/device/status":
                 data = self._read_json()
@@ -7505,9 +7513,9 @@ body .panel pre { max-width: 100%; overflow-x: auto; }
             self._send_json({"error": "not found"}, status=404)
         except error.HTTPError as exc:
             body = exc.read().decode("utf-8", errors="replace")
-            self._send_json({"error": f"{exc.code} {exc.reason}", "body": body}, status=502)
+            self._send_json({"error": f"{exc.code} {exc.reason}", "body": body, **debug_fields}, status=502)
         except Exception as exc:  # noqa: BLE001
-            self._send_json({"error": str(exc)}, status=500)
+            self._send_json({"error": str(exc), **debug_fields}, status=500)
 
 
 # ---------------------------------------------------------------------------
