@@ -476,9 +476,11 @@ class DesignerTests(unittest.TestCase):
             handler = object.__new__(app.AppHandler)
             handler.path = "/api/designer/snapshot-device"
             handler.headers = {}
-            handler._read_json = Mock(return_value={"profile": "one"})
+            handler._read_json = Mock(return_value={"profile": "one", "profile_url": "http://test",
+                                                   "base_url": "http://192.168.0.181"})
             handler._send_json = Mock()
             handler.do_POST()
+            explorer.assert_called_once_with("http://192.168.0.181")
             result = handler._send_json.call_args.args[0]
             self.assertEqual(result["remote"]["workers"][0]["actors"][0]["name"], "Pump")
             self.assertEqual(result["profile_id"], "one")

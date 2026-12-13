@@ -21,12 +21,14 @@ class Element {
 (async()=>{
  const nodes={},get=id=>nodes[id] ||= new Element(),calls=[],copies=[];let onlineReports=0;
  let url='http://one',respond=async path=>path.startsWith('/api/explorer/list') ? {files:[{name:'a.txt',path:'/a.txt',type:'file',size:3,mtime:''}]} : {text:'<b>raw</b>',editable:true,sha256:'hash'};
- const ctx=vm.createContext({currentLang:'de',appConfig:{active_device_id:'one',inventory_root:'inventory'},
+ const ctx=vm.createContext({currentLang:'de',selectedConnectionPort:'COM4',appConfig:{active_device_id:'one',inventory_root:'inventory'},
    document:{body:new Element(),addEventListener(){},getElementById:get,createElement:tag=>{const n=new Element();n.tag=tag;return n;},querySelectorAll:selector=>Object.values(nodes).flatMap(n=>n.querySelectorAll(selector))},
    recordExplorerDeviceResponse:()=>{onlineReports++;},window:{addEventListener(){}},workspaceProfiles:()=>[{id:'one'}],deviceProfileName:()=> 'Brautomat',
    managementDeviceUrl:()=>url,managementServiceActive:()=>false,URLSearchParams,confirm:()=>true,prompt:()=>null,
    api:async(path,options)=>{calls.push({path,options});return respond(path,options);},copyPlainTextToClipboard:async text=>copies.push(text)});
  vm.runInContext(fs.readFileSync('static/app.js','utf8').match(/function versionInfoForName[\s\S]*?\n}/)[0],ctx);
+ ctx.$=()=>({value:ctx.appConfig.device_url||''});
+ vm.runInContext(fs.readFileSync('static/app.js','utf8').match(/function connectionSelectionKey[\s\S]*?function managementTargetKey[\s\S]*?\n}/)[0],ctx);
  vm.runInContext(fs.readFileSync('static/explorer.js','utf8'),ctx);
  vm.runInContext('initExplorer()',ctx);
  await vm.runInContext('loadExplorer()',ctx);
@@ -192,6 +194,24 @@ class Element {
  assert.equal(deletedByKey,1);
  get('explorerFileTable').events.keydown({key:'Delete',target:{tagName:'INPUT'},preventDefault(){}});
  assert.equal(deletedByKey,1);
+ const beforeRetry=calls.length;
+ vm.runInContext('exPickUpload()',ctx);
+ ctx.selectedConnectionPort='COM8';
+ await ctx.exUpload({target:{files:[{name:'a.json',arrayBuffer:()=>assert.fail('stale upload')}] }});
+ assert.equal(calls.length,beforeRetry);
+ ctx.selectedConnectionPort='COM4';
+ respond=async()=>{url='http://new-ip';return {recipe_conflict:true,target:'/Rezepte/a.json'};};
+ assert.equal(await vm.runInContext('exAction("upload",{path:"/Rezepte/a.json"})',ctx),false);
+ assert.equal(calls.length,beforeRetry+1);
+ assert.equal(calls.at(-1).options.body.overwrite,false);
+ vm.runInContext('syncExplorerContext()',ctx);
+ let deletes=0;
+ respond=async path=>{
+   if(path==='/api/explorer/action'){deletes++;ctx.selectedConnectionPort='COM6';}
+   return {files:[]};
+ };
+ await vm.runInContext('exDeleteEntries([{name:"a",path:"/a"},{name:"b",path:"/b"}])',ctx);
+ assert.equal(deletes,1);
  const html=fs.readFileSync('static/index.html','utf8');assert(!html.includes('data-management-tab='));assert(html.includes('/explorer.js'));assert(!html.includes('explorerSelectedPath'));assert(!html.includes('explorerPreviewHint'));assert(!html.includes('explorerSearch'));assert(!html.includes('explorerEmpty'));assert(!html.includes('explorerNavigation'));
  console.log('Explorer: navigation, local/device switch, safe preview/copy, unsaved edits, save and stale responses passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});

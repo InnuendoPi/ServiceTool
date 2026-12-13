@@ -558,7 +558,9 @@ require('./port_selection_regressions.js');
   const get = id => elements[id] ||= {classList: {hidden:false,
     add(){this.hidden=true;}, remove(){this.hidden=false;}, toggle(_,hidden){this.hidden=hidden;}}};
   let online = false;
+  let target='http://a';
   const ctx = vm.createContext({$:get, currentLang:'de', deviceIsOnline:()=>online,
+    managementTargetKey:()=>target,firmwareUpdatePreview:null,firmwareCheckSequence:0,
     text:key=>key, escapeHtml:String, effectiveDeviceBaseUrl:()=> 'http://device',
     setInlineStatus:(id,message)=>{get(id).textContent=message;},
     api:async()=>({decision:'migration_required',available:false})});
@@ -576,6 +578,18 @@ require('./port_selection_regressions.js');
   assert.equal(get('startFirmwareWebUpdate').classList.hidden,true);
   vm.runInContext('renderFirmwareUpdate({decision:"no_newer"},true)',ctx);
   assert.equal(get('firmwareUpdateMigration').classList.hidden,true);
+  vm.runInContext(source.slice(source.indexOf('async function startFirmwareWebUpdate('),source.indexOf('async function loadOverview(')),ctx);
+  const actions=[];
+  ctx.closeFirmwareUpdateModal=()=>{ctx.firmwareUpdatePreview=null;};
+  ctx.api=async path=>{
+    actions.push(path);
+    return {available:true,version:'1.71.1',device:{base_url:target,active_process:{state:'idle'}}};
+  };
+  await ctx.checkFirmwareUpdate(true);
+  assert.equal(ctx.firmwareUpdatePreview.target,target);
+  target='http://b';
+  await ctx.startFirmwareWebUpdate();
+  assert.deepEqual(actions,['/api/firmware/update/check','/api/firmware/update/check']);
 })().catch(error=>{console.error(error); process.exitCode=1;});
 
 (async () => {

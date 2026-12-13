@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.1.4
+
+- Der Rezeptplaner überträgt Maischepläne auch dann, wenn im Profil
+  `brautomat.local` steht und das per USB erkannte Gerät eine IP meldet.
+  Gerätepläne und Konfiguration werden vom selben Ziel gelesen.
+- Der Explorer bindet Downloads, Überschreibbestätigungen und Sammellöschungen
+  an das ausgewählte Gerät. Lokale Dateien bleiben ohne Geräteverbindung
+  zugänglich.
+- Bei deaktivierter Profilverwaltung speichert der Rezeptplaner die
+  Gerätekonfiguration getrennt von den gespeicherten Profilen.
+- Nach einem Gerätewechsel verwirft das ServiceTool verspätete Antworten.
+  Es prüft das WebUpdate erneut und bricht die Wiederherstellung ab,
+  wenn sich das Ziel beim Einlesen der Sicherung ändert.
+- Geräteaktionen wechseln bei Verbindungsfehlern nicht automatisch zur
+  Adresse des Access Points. Das gilt auch für Sprach- und Webdateien.
+- Vor einer Reparatur oder dem Zurücksetzen des Braustatus vergleicht das
+  ServiceTool die Statusangaben der ServiceApp über USB und HTTP.
+
 ## 2.1.3
 
 - Der Tab **Assistenten** zeigt mit aktivierter Debug-Ausgabe denselben

@@ -17,6 +17,10 @@ pdMarkClean();
 const pdText=(de,en)=>currentLang==='de'?de:en;
 const pdNode=id=>document.getElementById('designer'+id);
 const pdApi=(action,data={})=>api('/api/designer/'+action,{method:'POST',body:data});
+function pdProfile() {
+  if(appConfig.profiles_enabled===false && appConfig.device_profiles?.length)return 'direct';
+  return appConfig.active_device_id||'primary';
+}
 function pdElement(tag,text='',className='') {
   const node=document.createElement(tag);node.textContent=text;node.className=className;return node;
 }
@@ -263,8 +267,8 @@ async function pdExport() {
 async function pdTransfer() {
   pdCommitPendingProperties();
   if(!pd.draft.name.trim()){pdNode('Name').focus();throw new Error(pdText('Planname fehlt.','Plan name missing.'));}
-  const profile=appConfig.active_device_id||'primary',base=managementDeviceUrl();
-  const profileUrl=appConfig.device_url,port=selectedConnectionPort;
+  const profile=pdProfile(),base=managementDeviceUrl();
+  const profileUrl=appConfig.device_url,targetKey=managementTargetKey();
   const draft=PlanDesigner.clone(pd.draft);
   const body=pdDialog(pdText('Maischeplan auf Gerät übertragen','Transfer mash plan to device'));
   const message=pdElement('p');message.setAttribute('role','status');body.append(message);
@@ -272,8 +276,7 @@ async function pdTransfer() {
   report(pdText('Uploadziel wird geprüft und der Maischeplan anschließend übertragen …','Checking upload destination, then transferring the mash plan …'));
   try {
     const plan=await pdApi('export',{draft});
-    const isCurrent = () => profile === (appConfig.active_device_id || 'primary') &&
-      profileUrl === appConfig.device_url && port === selectedConnectionPort && base === managementDeviceUrl();
+    const isCurrent = () => targetKey === managementTargetKey();
     if (!isCurrent()) throw new Error(pdText('Gerät wurde gewechselt.','Device changed.'));
     const result = await requestRecipeWrite('/api/explorer/action',{action:'upload',side:'device',
       path:plan.misc[0].File,base_url:base,overwrite:false,
@@ -476,9 +479,9 @@ function pdRefreshDeviceSources() {
   const button=pdNode('DevicePlans');if(button)button.hidden=!pdDevicePlansAvailable();
 }
 async function pdDevicePlans() {
-  const profile=appConfig.active_device_id||'primary',url=managementDeviceUrl();
+  const targetKey=managementTargetKey(),url=managementDeviceUrl();
   const check=()=>{
-    if(profile!==(appConfig.active_device_id||'primary')||url!==managementDeviceUrl())throw new Error(pdText('Gerät wurde gewechselt. Bitte die Planauswahl erneut öffnen.','Device changed. Reopen the plan selection.'));
+    if(targetKey!==managementTargetKey())throw new Error(pdText('Gerät wurde gewechselt. Bitte die Planauswahl erneut öffnen.','Device changed. Reopen the plan selection.'));
     if(!pdDevicePlansAvailable())throw new Error(pdText('Keine Netzwerkverbindung zum Gerät. Bitte unter „Gerät“ die Verbindung prüfen.','No network connection to the device. Check the connection under Device.'));
   };
   const read=async path=>{
@@ -497,16 +500,17 @@ async function pdDevicePlans() {
   }
 }
 async function pdCapture() {
-  const profile=appConfig.active_device_id||'primary';
-  const result=await pdApi('snapshot-device',{profile});
-  if(profile!==(appConfig.active_device_id||'primary'))return;
+  const profile=pdProfile();
+  const targetKey=managementTargetKey();
+  const result=await pdApi('snapshot-device',{profile,profile_url:appConfig.device_url,base_url:managementDeviceUrl()});
+  if(targetKey!==managementTargetKey())return;
   pdChange(()=>{pd.draft.snapshot=result;pd.draft.generation=PlanDesigner.generationFor(result);});pdStatus(pdText('Gerätekonfiguration gespeichert.','Device configuration saved.'));
 }
 async function pdOfflineConfig() {
   pdPickFile(async raw=>{
-    const profile=appConfig.active_device_id||'primary';
+    const profile=pdProfile();
     const value=await pdApi('snapshot-save',{profile,config:raw});
-    if(profile!==(appConfig.active_device_id||'primary'))return;
+    if(profile!==pdProfile())return;
     pdChange(()=>{pd.draft.snapshot=value;pd.draft.generation=PlanDesigner.generationFor(value);});
   });
 }
@@ -982,9 +986,9 @@ function pdRender() {
   pdNode('Undo').disabled=!pd.undo.length;pdNode('Redo').disabled=!pd.redo.length;
 }
 async function openDesigner() {
-  initializeDesigner();await pdLoadDock();const profile=appConfig.active_device_id||'primary';
+  initializeDesigner();await pdLoadDock();const profile=pdProfile();
   if(pd.profile!==profile){
-    const token=++pd.token;const value=await pdApi('snapshot-load',{profile});if(token!==pd.token||profile!==(appConfig.active_device_id||'primary'))return;
+    const token=++pd.token;const value=await pdApi('snapshot-load',{profile});if(token!==pd.token||profile!==pdProfile())return;
     const wasDirty=pd.dirty;pd.profile=profile;pd.draft.snapshot=value;pd.draft.generation=PlanDesigner.generationFor(value);if(!wasDirty)pdMarkClean();pdRender();
   }
 }

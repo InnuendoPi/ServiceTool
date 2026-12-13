@@ -19,6 +19,46 @@ def job():
     return app.Job(id="regression", type="test", title="Test")
 
 
+class TargetBindingTests(unittest.TestCase):
+    def test_device_operations_do_not_use_discovery_fallback(self):
+        for action in (lambda url: app.install_language_job(job(), url, "release", "english.json"),
+                       lambda url: app.update_webfiles_job(job(), url, "release"),
+                       lambda url: app.firmware_webupdate_job(job(), url, True),
+                       app.firmware_slot, app.wifi_scan, app.wifi_credentials):
+            with (self.subTest(action=action), patch.object(app, "load_app_config", return_value={}),
+                  patch.object(app.socket, "gethostbyname", side_effect=OSError("offline")),
+                  patch.object(app, "json_request", side_effect=URLError(ConnectionRefusedError("offline"))) as get):
+                with self.assertRaises(URLError):
+                    action("http://brautomat.local")
+                self.assertEqual(get.call_count, 1)
+                self.assertTrue(get.call_args.args[0].startswith("http://brautomat.local/"))
+
+    def test_status_uses_same_ip_for_all_checks(self):
+        with (patch.object(app.socket, "gethostbyname", return_value="192.0.2.1") as dns,
+              patch.object(app, "json_request", return_value={"firm": "1.71.0"}) as get):
+            result = app.device_status("http://brautomat.local:8080")
+            self.assertEqual(result["verified_url"], "http://192.0.2.1:8080")
+            self.assertTrue(all(call.args[0].startswith(result["verified_url"] + "/") for call in get.call_args_list))
+            dns.assert_called_once_with("brautomat.local")
+
+    def test_webupdate_rechecks_preview_before_backup_and_pins_ip(self):
+        base = "http://brautomat.local"
+        preview = {"current_version": "1.66.0", "version": "1.66.1", "ref": "main", "resolved_ip": "192.0.2.1"}
+        status = {**preview, "available": True, "device": {"base_url": base, "resolved_ip": "192.0.2.1",
+                                                          "active_process": {"state": "idle"}}}
+        with (patch.object(app, "firmware_update_status", return_value=status),
+              patch.object(app, "store_config_backup", return_value={"size": 1, "backup_file": "test"}) as backup,
+              patch.object(app, "post_disruptive_empty", return_value="ok") as send):
+            for key in ("current_version", "version", "ref", "resolved_ip", "target_source"):
+                with self.subTest(key=key), self.assertRaises(RuntimeError):
+                    app.firmware_webupdate_job(job(), base, True, preview={**preview, key: "changed"})
+            backup.assert_not_called()
+            send.assert_not_called()
+            app.firmware_webupdate_job(job(), base, True, preview=preview)
+            backup.assert_called_once_with("http://192.0.2.1", True)
+            send.assert_called_once_with("http://192.0.2.1/startHTTPUpdate", timeout=45.0)
+
+
 class WifiTests(unittest.TestCase):
     def test_rejected_save_and_missing_confirmation(self):
         for reply in ({"cmd": "wifi_set", "ok": False, "error": "invalid-wifi-credentials"},
@@ -28,14 +68,25 @@ class WifiTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     app.wifi_save("", "network", "short", "MOCK")
 
+    def test_http_mutations_never_retry_on_access_point(self):
+        for action, method in ((app.wifi_reset, "post_json"),
+                               (lambda url: app.wifi_save(url, "network", "password"), "post_json"),
+                               (app.reboot_device, "post_disruptive_empty")):
+            with self.subTest(action=action), patch.object(app, "load_app_config", return_value={}), \
+                    patch.object(app, method, side_effect=URLError(ConnectionRefusedError("offline"))) as post:
+                with self.assertRaises(URLError):
+                    action("http://brautomat.local")
+                self.assertEqual(post.call_count, 1)
+                self.assertTrue(post.call_args.args[0].startswith("http://brautomat.local/"))
+
     def test_http_save_contract(self):
         payload = {"ok": True, "rebootScheduled": True}
-        with patch.object(app, "try_base_urls", return_value=("http://device", json.dumps(payload))):
+        with patch.object(app, "post_json", return_value=json.dumps(payload)):
             result = app.wifi_save("http://device", " spaced ", "password")
             self.assertTrue(result["saved"])
             self.assertTrue(result["rebootScheduled"])
         for response in ('{"ok":false}', 'ok', '[]'):
-            with patch.object(app, "try_base_urls", return_value=("http://device", response)):
+            with patch.object(app, "post_json", return_value=response):
                 with self.assertRaises(RuntimeError):
                     app.wifi_save("http://device", "network", "password")
 

@@ -10,6 +10,26 @@ from test_migration import image
 
 
 class MaintenanceRepairTests(unittest.TestCase):
+    def setUp(self):
+        self.service = {"active": True, "service": {"running": "app1", "boot": "app1", "state": "ready",
+                                                    "app_dirty": False, "fs_dirty": False, "update_active": False}}
+        self.http = b"api=1\nlayout_safe=1\nrunning=app1\nboot=app1\nstate=ready\napp_dirty=0\nfs_dirty=0\n"
+        for obj, name, value in ((app, "migration_sessions", []), (app, "prepare_esptool_serial_handover", {}),
+                                 (app, "open_serial_port", MagicMock()), (app.socket, "gethostbyname", "192.0.2.1"),
+                                 (app, "download_bytes", self.http), (app.maintenance_engine, "detect", self.service)):
+            self.enterContext(patch.object(obj, name, return_value=value))
+
+    def test_service_mismatch_blocks_writes(self):
+        with patch.object(app, "maintenance_http") as send:
+            for field in ("boot", "state", "app_dirty", "fs_dirty", "update_active"):
+                with self.subTest(field=field), patch.dict(self.service["service"], {field: True}):
+                    with self.assertRaises(RuntimeError):
+                        app.maintenance_reset_brew_state("http://device", "MOCK")
+            with self.assertRaises(ValueError):
+                app.maintenance_reset_brew_state("http://device", "")
+            send.assert_not_called()
+            self.assertFalse(app.MIGRATION_LOCK.locked())
+
     def test_repair_confirms_dirty_flag_and_preserves_other_boot_blocks(self):
         with tempfile.TemporaryDirectory() as folder:
             directory = Path(folder)
@@ -22,7 +42,7 @@ class MaintenanceRepairTests(unittest.TestCase):
                       patch.object(app, "maintenance_http", return_value={"ok": True, "status": 200}) as upload,
                       patch.object(app, "prepare_esptool_serial_handover", return_value={}),
                       patch.object(app, "open_serial_port", return_value=MagicMock()),
-                      patch.object(app.maintenance_engine, "detect", return_value=state)):
+                      patch.object(app.maintenance_engine, "detect", side_effect=[self.service, state])):
                     job = app.Job(id="repair", type="flash", title="Repair")
                     if dirty is False:
                         result = app.maintenance_firmware_job(job, "http://device", "local", folder, "", "MOCK")
@@ -38,9 +58,9 @@ class MaintenanceRepairTests(unittest.TestCase):
         response = MagicMock()
         response.__enter__.return_value.status = 200
         with patch.object(app.request, "urlopen", return_value=response) as send:
-            self.assertTrue(app.maintenance_reset_brew_state("http://device")["ok"])
+            self.assertTrue(app.maintenance_reset_brew_state("http://device", "MOCK")["ok"])
             req = send.call_args.args[0]
-            self.assertEqual(req.full_url, "http://device/api/brew-state/reset")
+            self.assertEqual(req.full_url, "http://192.0.2.1/api/brew-state/reset")
             self.assertEqual(req.method, "POST")
             self.assertIsNone(req.data)
             self.assertIsNone(req.get_header("X-service-token"))
@@ -49,7 +69,7 @@ class MaintenanceRepairTests(unittest.TestCase):
     def test_reset_errors_preserve_http_status_and_release_lock(self):
         for code in (401, 409, 500):
             with patch.object(app.request, "urlopen", side_effect=HTTPError("http://device", code, "error", {}, None)) as send:
-                self.assertEqual(app.maintenance_reset_brew_state("http://device"), {"ok": False, "status": code})
+                self.assertEqual(app.maintenance_reset_brew_state("http://device", "MOCK"), {"ok": False, "status": code})
                 send.assert_called_once()
                 self.assertFalse(app.MIGRATION_LOCK.locked())
 
@@ -65,9 +85,9 @@ class MaintenanceRepairTests(unittest.TestCase):
             with (patch.object(app, "resolve_package", return_value=directory),
                   patch.object(app.request, "urlopen", return_value=response) as send,
                   patch.object(app, "ensure_esptool_available") as tool):
-                app.maintenance_firmware_job(app.Job(id="repair", type="flash", title="Repair"), "http://device", "local", folder, "")
+                app.maintenance_firmware_job(app.Job(id="repair", type="flash", title="Repair"), "http://device", "local", folder, "", "MOCK")
                 req = send.call_args.args[0]
-                self.assertEqual(req.full_url, "http://device/api/firmware")
+                self.assertEqual(req.full_url, "http://192.0.2.1/api/firmware")
                 self.assertEqual(req.method, "PUT")
                 self.assertEqual(req.data, payload)
                 self.assertIsNone(req.get_header("X-service-token"))
@@ -78,7 +98,7 @@ class MaintenanceRepairTests(unittest.TestCase):
     def test_reset_blocked_by_migration(self):
         with app.MIGRATION_LOCK, patch.object(app.request, "urlopen") as send:
             with self.assertRaises(RuntimeError):
-                app.maintenance_reset_brew_state("http://device")
+                app.maintenance_reset_brew_state("http://device", "MOCK")
             send.assert_not_called()
 
     def test_wifi_save_uses_serial_and_does_not_claim_connected(self):

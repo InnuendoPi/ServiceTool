@@ -52,6 +52,9 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
       return {done:true};}
   });
   vm.runInContext(fs.readFileSync('static/app.js','utf8').match(/function versionInfoForName[\s\S]*?\n}/)[0],ctx);
+  ctx.$=()=>({value:ctx.appConfig.device_url||''});
+  ctx.managementServiceActive=()=>false;
+  vm.runInContext(fs.readFileSync('static/app.js','utf8').match(/function connectionSelectionKey[\s\S]*?function managementTargetKey[\s\S]*?\n}/)[0],ctx);
   vm.runInContext(fs.readFileSync('static/explorer.js','utf8'),ctx);
   vm.runInContext(fs.readFileSync('static/designer-core.js','utf8'),ctx);
   vm.runInContext(fs.readFileSync('static/designer.js','utf8'),ctx);
@@ -104,6 +107,10 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
   assert.match(nodes.designerDialog.children[1].children[0].textContent,/erfolgreich übertragen.*Rezepte/);
   assert.match(nodes.designerStatus.textContent,/erfolgreich übertragen/);
   assert.ok(calls.some(call=>call.url==='/api/designer/export'));
+  ctx.appConfig.profiles_enabled=false;ctx.appConfig.device_profiles=[{id:'master'}];
+  assert.equal(ctx.pdProfile(),'direct');
+  ctx.appConfig.profiles_enabled=true;
+  assert.equal(ctx.pdProfile(),'master');
   const beforeSwitch=ctx.api;
   for(const change of [()=>{ctx.selectedConnectionPort='COM4';},()=>{ctx.appConfig.active_device_id='other';},()=>{ctx.managementDeviceUrl=()=> 'http://other';}]){
     const count=calls.filter(c=>c.url==='/api/explorer/action').length;

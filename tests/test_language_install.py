@@ -163,7 +163,7 @@ class LanguageInstallTests(unittest.TestCase):
                   patch.object(app, "list_language_files", return_value=["language/english.json"]),
                   patch.object(app, "download_bytes", return_value=b'content') as download,
                   patch.object(app, "post_file_to_fs", return_value="ok") as upload,
-                  patch.object(app, "try_base_urls", return_value=("http://device", "ok"))):
+                  patch.object(app, "post_empty", return_value="ok")):
                 app.update_webfiles_job(app.Job("web", "webfiles", "Webfiles"),
                                         "http://device", source, package_root=root)
             prefix = f"https://raw.githubusercontent.com/InnuendoPi/Brautomat32/{self.revision}/"

@@ -35,10 +35,15 @@ function exDeviceName() {
   const profiles=workspaceProfiles(), index=Math.max(0,profiles.findIndex(p=>p.id === appConfig.active_device_id));
   return deviceProfileName(index,profiles.length,profiles[index]);
 }
-function exContext() { return `${appConfig.active_device_id || ""}|${managementDeviceUrl()}|${appConfig.inventory_root || ""}|${ex.localFolder}`; }
+function exContext() {
+  return JSON.stringify([managementTargetKey(),appConfig.inventory_root,ex.localFolder]);
+}
+function exTargetCurrent() {
+  return ex.side === "local" || ex.context === exContext();
+}
 function syncExplorerContext() {
   if (!exNode("Files")) return;
-  const context=exContext();if(context === ex.context)return;
+  const context=exContext();if(context === ex.context || ex.dirty)return;
   ex.context=context;ex.request++;ex.files=[];ex.selected=null;ex.preview=null;ex.previewLoading=false;ex.previewError="";ex.editing=false;ex.dirty=false;ex.loading=false;
   ex.path="/";ex.view="all";
   exRender();exStatus("");
@@ -214,11 +219,17 @@ async function exDeletePlan(file,all) {
   await loadExplorer();
 }
 async function exDeleteEntries(files) {
-  if(ex.busy||ex.loading||!explorerCanLeave())return;
+  if(ex.busy||ex.loading||!explorerCanLeave()||!exTargetCurrent())return;
   const label=files.length>1?exText('Alle Versionen löschen?','Delete all versions?'):exText('Löschen?','Delete?');
   if(!confirm(files[0].name+' – '+label))return;
   ex.busy=true;exButtons();let error;
-  try{for(const file of files)await api('/api/explorer/action',{method:'POST',body:{side:ex.side,path:file.path,action:'delete',base_url:managementDeviceUrl(),local_folder:ex.localFolder}});}
+  const context=exContext(),body={side:ex.side,action:'delete',base_url:managementDeviceUrl(),local_folder:ex.localFolder};
+  try{
+    for(const file of files){
+      if(context!==exContext())break;
+      await api('/api/explorer/action',{method:'POST',body:{...body,path:file.path}});
+    }
+  }
   catch(reason){error=reason;}
   finally{ex.busy=false;exButtons();}
   await loadExplorer();if(error)exStatus(exError(error));
@@ -282,8 +293,8 @@ function exReadApi(url, token, context) {
   return request;
 }
 async function loadExplorer({automatic=false}={}) {
-  syncExplorerContext();if(ex.busy)return;
   if(!explorerCanLeave())return;
+  syncExplorerContext();
   const token=++ex.request,context=exContext();ex.selected=null;ex.preview=null;ex.previewLoading=false;ex.previewError="";ex.files=[];ex.loading=true;exRender();
   if(automatic && ex.side === "device" && typeof managementDeviceAvailable === "function" && !managementDeviceAvailable()){
     ex.loading=false;exRender();
@@ -310,7 +321,7 @@ async function exNavigate(side,path,view="all") {
   await loadExplorer();
 }
 async function exSelect(file) {
-  if(!explorerCanLeave())return;
+  if(!explorerCanLeave()||!exTargetCurrent())return;
   if(file.type==="file")ex.showPreview=true;
   const token=++ex.request,context=exContext();ex.selected=file;ex.preview=null;ex.previewLoading=false;ex.previewError="";ex.previewLoading=file.type === "file";exFiles();exPreview();exButtons();
   Array.from(exNode("Files").children).find(row=>row.dataset.path===file.path)?.focus();
@@ -379,7 +390,7 @@ async function requestRecipeWrite(endpoint, body, isCurrent) {
   return result;
 }
 async function exAction(action,fields={}) {
-  if(ex.busy)return false;
+  if(ex.busy||!exTargetCurrent())return false;
   const context=exContext();ex.busy=true;exButtons();
   try {
     const body={side:ex.side,view:ex.view,path:ex.selected?.path || ex.path,base_url:managementDeviceUrl(),maintenance:managementServiceActive(),local_folder:ex.side === "local" ? ex.localFolder : "",action,...fields};
@@ -502,8 +513,15 @@ async function exMutation(action) {
   }
   if(await exAction(action,fields))await loadExplorer();
 }
+function exPickUpload() {
+  if(!exTargetCurrent())return;
+  ex.uploadTarget=JSON.stringify([exContext(),ex.side,ex.path]);
+  exNode("UploadInput").click();
+}
 async function exUpload(event) {
-  const file=event.target.files[0];event.target.value="";if(!file || ex.busy || !explorerCanLeave())return;
+  const target=ex.uploadTarget;
+  ex.uploadTarget=null;
+  const file=event.target.files[0];event.target.value="";if(!file || target!==JSON.stringify([exContext(),ex.side,ex.path]) || !explorerCanLeave())return;
   const path=`${ex.path.replace(/\/$/,"")}/${file.name}`,context=exContext(),side=ex.side;
   const bytes=new Uint8Array(await file.arrayBuffer());let binary="";
   for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
@@ -532,8 +550,8 @@ function translateExplorer() {
 }
 function initExplorer() {
   const attach=(container,actions)=>actions.forEach(([action,handler])=>exNode(container).appendChild(exIcon(action,handler)));
-  attach("Commands",[["newFile",()=>exMutation("new-file")],["newFolder",()=>exMutation("mkdir")],["upload",()=>exNode("UploadInput").click()],
-    ["download",()=>{if(ex.selected?.type === "file"){const a=document.createElement("a");a.href=`/api/explorer/download?${exQuery({path:ex.selected.path})}`;a.download=ex.selected.name;a.click();}}],
+  attach("Commands",[["newFile",()=>exMutation("new-file")],["newFolder",()=>exMutation("mkdir")],["upload",exPickUpload],
+    ["download",()=>{if(exTargetCurrent() && ex.selected?.type === "file"){const a=document.createElement("a");a.href=`/api/explorer/download?${exQuery({path:ex.selected.path})}`;a.download=ex.selected.name;a.click();}}],
     ["transfer",()=>exMutation("transfer")],["rename",()=>exMutation("rename")],["delete",()=>exMutation("delete")],["refresh",loadExplorer]]);
   attach("ViewCommands",[["preview",()=>{ex.showPreview=!ex.showPreview;exPreview();exButtons();}]]);
   attach("EditCommands",[["copy",exCopy],["edit",()=>{if(ex.preview?.editable){ex.editing=true;ex.showPreview=true;exPreview();exButtons();exNode("Content").focus();}}],

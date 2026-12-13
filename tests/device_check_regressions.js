@@ -12,7 +12,7 @@ const source = fs.readFileSync('static/app.js', 'utf8');
         classList: {add() {}, remove() {}, contains: () => true}, appendChild() {}, innerHTML: ''});
       return elements.get(id);
     },
-    document: {createElement: () => ({})}, currentLang: 'de', console,
+    appConfig:{}, document: {createElement: () => ({})}, currentLang: 'de', console,
     firmwareInstallationActive: () => false, checkDeviceInFlight: null,
     activeConnectionProfile: () => null, directSerialBinding: () => false,
     selectedConnectionPort: 'COM3', temporarySerialConnection: null, lastDeviceStatus: {},
@@ -27,6 +27,7 @@ const source = fs.readFileSync('static/app.js', 'utf8');
     requireSerialPortForAction: () => true, effectiveDeviceBaseUrl: () => 'http://device',
     setInlineStatus() {}, appendStatus() {}, text: x => x, setSpinner() {}
   });
+  vm.runInContext(source.slice(source.indexOf('function connectionSelectionKey('),source.indexOf('async function loadInventory(')), ctx);
   vm.runInContext(source.slice(source.indexOf('async function checkDevice('),
     source.indexOf('function openDeviceUrl(')), ctx);
   vm.runInContext(source.slice(source.indexOf('async function scanWifi('),
@@ -74,5 +75,33 @@ const source = fs.readFileSync('static/app.js', 'utf8');
   assert.equal(state, 'online'); assert.equal(pending, 0);
   assert.equal(ctx.lastDeviceStatus.firmware, '1.70.4');
   assert.equal(errors.length, 1); assert.equal(scans, 1);
+  let finish;
+  ctx.api=()=>new Promise(resolve=>{finish=resolve;});
+  ctx.$('deviceUrl').value='http://a';
+  const stale=ctx.checkDevice({refreshPorts:false});
+  ctx.$('deviceUrl').value='http://b';
+  ctx.lastDeviceStatus={state:'online',base_url:'http://b'};
+  finish({state:'online',base_url:'http://a'});
+  await stale;
+  assert.equal(ctx.lastDeviceStatus.base_url,'http://b');
+  ctx.managementDeviceUrl=()=>ctx.$('deviceUrl').value;
+  ctx.deviceIsOnline=()=>true;
+  ctx.activeProcessPollInFlight=false;
+  vm.runInContext(source.slice(source.indexOf('async function pollActiveProcess('),source.indexOf('function updateDeviceVersionMeta(')),ctx);
+  const poll=ctx.pollActiveProcess();
+  ctx.selectedConnectionPort='COM6';
+  finish({state:'idle'});
+  await poll;
+  assert.equal(ctx.lastDeviceStatus.active_process,undefined);
+  vm.runInContext(source.slice(source.indexOf('async function runRestore('),source.indexOf('function chooseRestoreFile(')),ctx);
+  let writes=0;
+  Object.assign(ctx,{requireOnlineForDeviceAction:()=>true,selectedBackup:()=>'',setStatus(){},watchJobToTarget:async()=>{},
+    arrayBufferToBase64:()=>'',api:async()=>{writes++;return {job_id:1};}});
+  ctx.$('restoreFile').files=[{name:'a.json',arrayBuffer:async()=>{ctx.selectedConnectionPort='COM7';return [];} }];
+  await ctx.runRestore();
+  assert.equal(writes,0);
+  assert.match(errors.at(-1),/gewechselt/);
+  await ctx.runRestore();
+  assert.equal(writes,1);
   console.log('Device checks: startup once, no automatic WiFi scan, scan failure ends without device reprobe, overlay released');
 })().catch(error => {console.error(error); process.exitCode = 1;});

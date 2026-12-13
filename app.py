@@ -115,7 +115,7 @@ DEFAULT_PORT = 8765
 DEFAULT_DEVICE_URL = "http://brautomat.local"
 PORT = DEFAULT_PORT
 SERIAL_POLL_DELAY = 0.15
-SERVICE_TOOL_VERSION = "2.1.3"
+SERVICE_TOOL_VERSION = "2.1.4"
 ESPTOOL_VERSION = "5.7.0"  # Pin downloads and local selection to this version.
 ESPTOOL_DOWNLOAD_LOCK = threading.Lock()
 ESPTOOL_SELECTED_PATH = None
@@ -619,6 +619,13 @@ def public_app_config(config):
     return {key: value for key, value in config.items() if key != "recipe_sources"}
 
 
+def designer_profile(config: dict) -> str:
+    # Keep the last selected profile for reactivation, never reuse its snapshot in direct mode.
+    if config.get("profiles_enabled") is False and config.get("device_profiles"):
+        return "direct"
+    return str(config.get("active_device_id") or "primary")
+
+
 def configured_device_profiles(config: dict[str, Any]) -> list[dict[str, str]]:
     return config.get("device_profiles") or [{
         "id": "primary", "url": config["device_url"], "port": config["serial_port"],
@@ -888,6 +895,16 @@ def normalize_base_url(base_url: str) -> str:
     return value.rstrip("/")
 
 
+def pinned_http_url(base_url: str, resolved_ip: str | None) -> str:
+    """Keep the verified IPv4 address for a multi-step ESP operation. Preserve TLS hostnames."""
+    base = normalize_base_url(base_url)
+    parts = parse.urlsplit(base)
+    if parts.scheme != "http" or not resolved_ip:
+        return base
+    host = str(ipaddress.IPv4Address(resolved_ip))
+    return parts._replace(netloc=host + (f":{parts.port}" if parts.port else "")).geturl()
+
+
 def candidate_base_urls(base_url: str) -> list[str]:
     primary = normalize_base_url(base_url)
     candidates = [primary]
@@ -948,6 +965,7 @@ def is_connection_failure(exc: Exception) -> bool:
 
 
 def try_base_urls(base_url: str, action):
+    """Explicit discovery only. Never change host during a device operation."""
     last_error: Exception | None = None
     candidates = candidate_base_urls(base_url)
     for index, candidate in enumerate(candidates):
@@ -2251,7 +2269,7 @@ def update_webfiles_job(job: Job, base_url: str, source_key: str, package_ref: s
 
     device = device_status(base_url)
     require_package_generation(device.get("firmware", ""), package_root)
-    base = normalize_base_url(device.get("base_url") or base_url)
+    base = pinned_http_url(base_url, device.get("resolved_ip"))
     ref = package_ref.strip() if source_key == "special" else package_branch(source_key, package_root)
     if not ref:
         raise ValueError("Special Version requires a version ref")
@@ -2316,13 +2334,13 @@ def update_webfiles_job(job: Job, base_url: str, source_key: str, package_ref: s
     job.set_current_file("reboot")
     job.log("Reboot device after web files update")
     try:
-        reboot_base, reboot_response = try_base_urls(base, lambda candidate: post_empty(f"{candidate}/reboot"))
+        reboot_response = post_empty(f"{base}/reboot")
     except Exception as exc:  # noqa: BLE001
         raise RuntimeError("Web files uploaded, but device reboot failed. Check device availability and try again.") from exc
     completed_steps += 1
     if total_steps > 0:
         job.set_progress(round((completed_steps / total_steps) * 100))
-    job.log(f"Reboot requested via {reboot_base} -> {reboot_response.strip() or 'ok'}")
+    job.log(f"Reboot requested via {base} -> {reboot_response.strip() or 'ok'}")
 
     job.set_progress(100)
     job.set_current_file(None)
@@ -2347,7 +2365,7 @@ def install_language_job(job: Job, base_url: str, source_key: str, filename: str
     base = normalize_base_url(base_url)
     device = device_status(base)
     require_package_generation(device.get("firmware", ""), package_root)
-    base = normalize_base_url(device.get("base_url") or base)
+    base = pinned_http_url(base, device.get("resolved_ip"))
     ref = package_ref.strip() if source_key == "special" else package_branch(source_key, package_root)
     if not ref:
         raise ValueError("Special Version requires a version ref")
@@ -3102,33 +3120,34 @@ def create_backup_job(job: Job, base_url: str, include_api: bool) -> dict[str, A
 # single connection state shown in the UI badge: No device / Checking /
 # Serial / Online.
 # ---------------------------------------------------------------------------
-def device_status(base_url: str, *, strict: bool = False) -> dict[str, Any]:
+def device_status(base_url: str, *, strict: bool = True) -> dict[str, Any]:
+    def probe(candidate):
+        host = parse.urlsplit(candidate).hostname or ""
+        try:
+            address = socket.gethostbyname(host) if host else None
+        except OSError:
+            address = None
+        target = pinned_http_url(candidate, address)
+        return host, address, target, json_request(f"{target}/reqVis", timeout=2.5)
+
     if strict:
         base = normalize_base_url(base_url)
-        vis = json_request(f"{base}/reqVis", timeout=2.5)
+        hostname, resolved_ip, target, vis = probe(base)
     else:
-        base, vis = try_base_urls(base_url, lambda candidate: json_request(f"{candidate}/reqVis", timeout=2.5))
+        base, (hostname, resolved_ip, target, vis) = try_base_urls(base_url, probe)
     firmware = extract_firmware_banner(vis.get("firm")) or str(vis.get("firm") or "").strip()
     if not firmware:
         try:
-            slot = json_request(f"{base}/reqFirmwareSlot", timeout=2.5)
+            slot = json_request(f"{target}/reqFirmwareSlot", timeout=2.5)
             if isinstance(slot, dict):
                 firmware = extract_firmware_banner(slot.get("firmware")) or str(slot.get("firmware") or "").strip()
         except Exception:
             pass
-    parsed = parse.urlparse(base)
-    hostname = parsed.hostname or ""
-    resolved_ip = None
-    if hostname:
-        try:
-            resolved_ip = socket.gethostbyname(hostname)
-        except OSError:
-            resolved_ip = None
     testflow_enabled = False
     testflow_schema = 0
     build_type = ""
     try:
-        snapshot = json_request(f"{base}/dev/snapshot", timeout=2.5)
+        snapshot = json_request(f"{target}/dev/snapshot", timeout=2.5)
         meta = snapshot.get("meta") if isinstance(snapshot, dict) else {}
         if isinstance(meta, dict):
             testflow_enabled = True
@@ -3140,6 +3159,7 @@ def device_status(base_url: str, *, strict: bool = False) -> dict[str, Any]:
         "state": "online",
         "transport": "http",
         "base_url": base,
+        "verified_url": target,
         "hostname": hostname,
         "resolved_ip": resolved_ip,
         "firmware": firmware,
@@ -3147,7 +3167,7 @@ def device_status(base_url: str, *, strict: bool = False) -> dict[str, Any]:
         "dev": bool(vis.get("dev")),
         "updatechannel": vis.get("updatechannel"),
         "dashboard_only": bool(vis.get("dtp")),
-        "active_process": device_process_status(base),
+        "active_process": device_process_status(target),
         "testflow_enabled": testflow_enabled,
         "testflow_schema": testflow_schema,
         "build_type": build_type,
@@ -3564,7 +3584,7 @@ while ((Get-Date) -lt $deadline) {{
 
 
 def firmware_slot(base_url: str) -> dict[str, Any]:
-    _, data = try_base_urls(base_url, lambda candidate: json_request(f"{candidate}/reqFirmwareSlot"))
+    data = json_request(f"{normalize_base_url(base_url)}/reqFirmwareSlot")
     return data if isinstance(data, dict) else {"raw": data}
 
 
@@ -3679,6 +3699,7 @@ def configured_firmware_update_status(status: dict, info: dict, base_url: str) -
         "available": decision == "same_generation", "target_source": info["source"],
         "device": {
             "base_url": status.get("base_url") or normalize_base_url(base_url),
+            "resolved_ip": status.get("resolved_ip"),
             "state": status.get("state") or "online",
             "dev": channel == "Development",
             "active_process": status.get("active_process") or {"state": "unknown"},
@@ -3693,7 +3714,7 @@ def firmware_update_status(base_url: str, *, verified_device: dict | None = None
         raise RuntimeError("Device firmware version unavailable")
     current_parsed = require_version_tuple(current_version, "Device")
     if current_parsed[:2] >= (1, 70):
-        info = read_firmware_update_info(status.get("base_url") or base_url, current_version)
+        info = read_firmware_update_info(status.get("verified_url") or status.get("base_url") or base_url, current_version)
         if info is not None:
             return configured_firmware_update_status(status, info, base_url)
     is_development = bool(status.get("dev")) or "develop" in current_version.lower()
@@ -3741,6 +3762,7 @@ def firmware_update_status(base_url: str, *, verified_device: dict | None = None
         "available": decision == "same_generation",
         "device": {
             "base_url": status.get("base_url") or normalize_base_url(base_url),
+            "resolved_ip": status.get("resolved_ip"),
             "state": status.get("state") or "online",
             "dev": bool(status.get("dev")),
             "active_process": status.get("active_process") or {"state": "unknown"},
@@ -3749,7 +3771,8 @@ def firmware_update_status(base_url: str, *, verified_device: dict | None = None
 
 
 def firmware_webupdate_job(job: Job, base_url: str, include_api: bool, *, guided_check=None,
-                           expected_version: str = "", expected_source: str = "") -> dict[str, Any]:
+                           expected_version: str = "", expected_source: str = "",
+                           preview: dict | None = None) -> dict[str, Any]:
     job.log("Firmware WebUpdate: prüfe Gerät")
     status = (firmware_update_status(base_url, verified_device=guided_check())
               if guided_check else firmware_update_status(base_url))
@@ -3770,8 +3793,14 @@ def firmware_webupdate_job(job: Job, base_url: str, include_api: bool, *, guided
     if not status.get("available"):
         raise RuntimeError("No newer firmware version available")
 
-    checked_address = status["device"]["base_url"] if status.get("target_source") else base_url
-    base = normalize_base_url(checked_address)
+    base = normalize_base_url(base_url)
+    if normalize_base_url(status["device"]["base_url"]) != base:
+        raise RuntimeError("Device changed")
+    if preview is not None:
+        if (preview.get("resolved_ip") != status["device"].get("resolved_ip") or
+                any(preview.get(key) != status.get(key) for key in ("current_version", "version", "ref", "target_source"))):
+            raise RuntimeError("Device or update changed")
+        base = pinned_http_url(base, status["device"].get("resolved_ip"))
     job.set_progress(5)
     job.set_current_file("backup.json")
     job.log(f"Backup starten: {base}")
@@ -3787,13 +3816,9 @@ def firmware_webupdate_job(job: Job, base_url: str, include_api: bool, *, guided
         info = read_firmware_update_info(base, status["current_version"])
         if info is None or info["source"] != status["target_source"] or info["transport"] != "web":
             raise RuntimeError("guided_package_changed")
-    if guided_check or status.get("target_source"):
-        active_base = base
-        update_response = post_disruptive_empty(f"{base}/startHTTPUpdate", timeout=45.0)
-    else:
-        active_base, update_response = try_base_urls(base_url, lambda candidate: post_disruptive_empty(f"{candidate}/startHTTPUpdate", timeout=45.0))
+    update_response = post_disruptive_empty(f"{base}/startHTTPUpdate", timeout=45.0)
     job.set_progress(100)
-    job.log(f"WebUpdate akzeptiert über {active_base}: {update_response.strip() or 'ok'}")
+    job.log(f"WebUpdate akzeptiert über {base}: {update_response.strip() or 'ok'}")
     return {
         "backup_file": backup["backup_file"],
         "backup_size": backup["size"],
@@ -3831,7 +3856,7 @@ def start_http_preupdate_to_minimum_migration_version(job: Job, base_url: str) -
         )
     job.log(f"Pre-update required: device is below {version_line_label(required)}")
     job.log(f"Start HTTP update to {version_label(required)} via /startHTTPUpdate")
-    try_base_urls(base_url, lambda candidate: post_empty(f"{candidate}/startHTTPUpdate", timeout=20.0))
+    post_empty(f"{normalize_base_url(base_url)}/startHTTPUpdate", timeout=20.0)
     job.set_progress(15)
     update_result = wait_for_device_version(base_url, required, timeout=300.0, interval=5.0)
     job.log(f"Pre-update completed: {update_result['version']}")
@@ -4125,10 +4150,7 @@ def restore_backup_and_wait(base_url: str, filename: str, content: bytes, timeou
     before_snapshot = None
     before_error = ""
     try:
-        _, before_snapshot = try_base_urls(
-            base_url,
-            lambda candidate: json_request(f"{candidate}/dev/snapshot", timeout=3.0),
-        )
+        before_snapshot = json_request(f"{normalize_base_url(base_url)}/dev/snapshot", timeout=3.0)
     except Exception as exc:  # noqa: BLE001
         before_error = str(exc)
 
@@ -4141,10 +4163,7 @@ def restore_backup_and_wait(base_url: str, filename: str, content: bytes, timeou
 
     while time.time() < deadline:
         try:
-            _, snapshot = try_base_urls(
-                base_url,
-                lambda candidate: json_request(f"{candidate}/dev/snapshot", timeout=3.5),
-            )
+            snapshot = json_request(f"{normalize_base_url(base_url)}/dev/snapshot", timeout=3.5)
             last_snapshot = snapshot
             if bool((snapshot or {}).get("meta", {}).get("debug")):
                 stable_hits += 1
@@ -4193,7 +4212,8 @@ def wifi_reset(base_url: str, serial_port: str = "", serial_baud: int = 115200) 
         payload["transport"] = "serial"
         payload["verification"] = verification
         return payload
-    base, response = try_base_urls(base_url, lambda candidate: post_json(f"{candidate}/setMisc", {"reset": True}))
+    base = normalize_base_url(base_url)
+    response = post_json(f"{base}/setMisc", {"reset": True})
     return {"base_url": base, "response": response.strip() or "ok", "transport": "http"}
 
 
@@ -4221,7 +4241,8 @@ def reboot_device(base_url: str, serial_port: str = "", serial_baud: int = 11520
     http_error: str | None = None
     if base_url:
         try:
-            base, response = try_base_urls(base_url, lambda candidate: post_disruptive_empty(f"{candidate}/reboot", timeout=20.0))
+            base = normalize_base_url(base_url)
+            response = post_disruptive_empty(f"{base}/reboot", timeout=20.0)
             return {"base_url": base, "response": response.strip() or "ok", "transport": "http"}
         except Exception as exc:  # noqa: BLE001
             http_error = str(exc)
@@ -4265,7 +4286,8 @@ def wifi_scan(base_url: str, refresh: bool = False, serial_port: str = "", seria
             return payload
         return {"transport": "serial", "serial_port": serial_port, "raw": data}
     try:
-        base, data = try_base_urls(base_url, lambda candidate: json_request(f"{candidate}/scanWifi{suffix}"))
+        base = normalize_base_url(base_url)
+        data = json_request(f"{base}/scanWifi{suffix}")
     except error.HTTPError as exc:
         if exc.code == 404:
             raise RuntimeError("WiFi scan route /scanWifi is not available on the device firmware") from exc
@@ -4300,10 +4322,8 @@ def wifi_save(base_url: str, ssid: str, password: str, serial_port: str = "", se
             return payload
         return {"transport": "serial", "serial_port": serial_port, "raw": data}
     try:
-        base, response = try_base_urls(
-            base_url,
-            lambda candidate: post_json(f"{candidate}/setWifiCredentials", {"ssid": ssid, "pass": password, "reboot": True}),
-        )
+        base = normalize_base_url(base_url)
+        response = post_json(f"{base}/setWifiCredentials", {"ssid": ssid, "pass": password, "reboot": True})
     except error.HTTPError as exc:
         if exc.code == 404:
             raise RuntimeError("WiFi save route /setWifiCredentials is not available on the device firmware") from exc
@@ -4330,7 +4350,8 @@ def wifi_credentials(base_url: str, serial_port: str = "", serial_baud: int = 11
             return payload
         return {"transport": "serial", "serial_port": serial_port, "raw": data}
     try:
-        base, data = try_base_urls(base_url, lambda candidate: json_request(f"{candidate}/reqWifiCredentials"))
+        base = normalize_base_url(base_url)
+        data = json_request(f"{base}/reqWifiCredentials")
     except error.HTTPError as exc:
         if exc.code == 404:
             raise RuntimeError("WiFi credentials route /reqWifiCredentials is not available on the device firmware") from exc
@@ -5097,7 +5118,7 @@ def file_explorer(base_url: str, local_folder: str = "") -> FileExplorer:
 
     def recipe_firmware():
         try:
-            _, status = try_base_urls(device_base(), lambda candidate: json_request(f"{candidate}/reqVis", timeout=2.5))
+            status = json_request(f"{device_base()}/reqVis", timeout=2.5)
             version = parse_version_tuple(status.get("firm", "")) if isinstance(status, dict) else None
             if version is not None:
                 return version
@@ -5723,59 +5744,84 @@ def maintenance_http(base_url: str, path: str, payload: bytes | None = None) -> 
         return {"ok": False, "status": exc.code}
 
 
-def maintenance_firmware_job(job: Job, base_url: str, source: str, directory: str, ref: str, port: str = "") -> dict:
+@contextmanager
+def maintenance_operation(port: str):
+    port = normalize_serial_port_name(port)
+    if not port:
+        raise ValueError("Serial port required for ServiceApp")
+    ensure_migration_port_unlocked(port)
     if not MIGRATION_LOCK.acquire(blocking=False):
         raise RuntimeError("Another device operation is running")
     try:
+        yield port
+    finally:
+        MIGRATION_LOCK.release()
+
+
+@contextmanager
+def maintenance_target(base_url: str, port: str):
+    """Check both transports under one reservation. ServiceApp v1 has no shared hardware ID."""
+    handover = {}
+    try:
+        MIGRATION_CONTEXT.active = True
+        handover = prepare_esptool_serial_handover(port, 115200, "Check ServiceApp")
+        with exclusive_serial_access(timeout=30), open_serial_port(port, 115200, timeout=0.1) as handle:
+            state = maintenance_engine.detect(handle)
+            service = state.get("service") or {}
+            if state.get("active") is not True or service.get("running") != "app1" or service.get("update_active") is not False:
+                raise RuntimeError("ServiceApp not ready on USB")
+            base = normalize_base_url(base_url)
+            parts = parse.urlsplit(base)
+            if parts.scheme == "http" and parts.hostname:
+                base = pinned_http_url(base, socket.gethostbyname(parts.hostname))
+            status = download_bytes(base + "/api/status", timeout=15)
+            fields = dict(line.split("=", 1) for line in status.decode().splitlines() if "=" in line)
+            if (fields.get("api") != "1" or fields.get("layout_safe") != "1" or
+                    any(not service.get(key) or fields.get(key) != service[key] for key in ("running", "boot", "state")) or
+                    any(not isinstance(service.get(key), bool) or fields.get(key) != str(int(service[key]))
+                        for key in ("app_dirty", "fs_dirty"))):
+                raise RuntimeError("ServiceApp status mismatch between USB and HTTP")
+            yield base, status, handle
+    finally:
+        MIGRATION_CONTEXT.active = False
+        if handover.get("restart"):
+            schedule_serial_restart(handover["port"], handover["baud"], delay_seconds=2)
+
+
+def maintenance_firmware_job(job: Job, base_url: str, source: str, directory: str, ref: str, port: str = "") -> dict:
+    with maintenance_operation(port) as port:
         package = resolve_package(job, source, directory, False, ref, require_base_files=False, firmware_only=True)
         payload = (package / "firmware.bin").read_bytes()
         if len(payload) > 0x210000:
             raise ValueError("Firmware exceeds App0 partition size")
         migration_engine.check_image(payload, "BrautomatMain")
         major = migration_engine.image_idf_major(payload)
-        if major is not None:
-            status = download_bytes(normalize_base_url(base_url) + "/api/status", timeout=15)
-            match = re.search(rb"(?m)^app1=2228224,(\d+)\r?$", status)
-            if match is None:
-                raise ValueError("ServiceApp partition size unavailable")
-            limit = int(match.group(1))
-            if limit not in (0x120000, 0x130000) or (major == 6) != (limit == 0x130000):
-                raise ValueError("Use a firmware package matching the installed ServiceApp layout")
-        job.set_current_file("firmware.bin")
-        job.log("Repair App0 via ServiceApp HTTP; filesystem and partition table are not uploaded")
-        result = maintenance_http(base_url, "/api/firmware", payload)
-        if not result["ok"]:
-            raise RuntimeError(f"ServiceApp firmware repair: HTTP {result['status']}")
-        if port:
-            MIGRATION_CONTEXT.active = True
-            handover = {}
-            try:
-                handover = prepare_esptool_serial_handover(port, 115200, "Verify firmware repair")
-                with exclusive_serial_access(timeout=30):
-                    with open_serial_port(port, 115200, timeout=0.1) as handle:
-                        state = maintenance_engine.detect(handle)
-            finally:
-                MIGRATION_CONTEXT.active = False
-                if handover.get("restart"):
-                    schedule_serial_restart(handover["port"], handover["baud"], delay_seconds=2)
+        with maintenance_target(base_url, port) as (base, status, handle):
+            if major is not None:
+                match = re.search(rb"(?m)^app1=2228224,(\d+)\r?$", status)
+                if match is None:
+                    raise ValueError("ServiceApp partition size unavailable")
+                limit = int(match.group(1))
+                if limit not in (0x120000, 0x130000) or (major == 6) != (limit == 0x130000):
+                    raise ValueError("Use a firmware package matching the installed ServiceApp layout")
+            job.set_current_file("firmware.bin")
+            job.log("Repair App0 via ServiceApp HTTP; filesystem and partition table are not uploaded")
+            result = maintenance_http(base, "/api/firmware", payload)
+            if not result["ok"]:
+                raise RuntimeError(f"ServiceApp firmware repair: HTTP {result['status']}")
+            state = maintenance_engine.detect(handle)
             if state.get("active") is not True or state.get("service", {}).get("app_dirty") is not False:
                 raise RuntimeError("Firmware transferred, but clearing app_dirty was not confirmed. Check maintenance status before starting main firmware.")
             result["maintenance"] = state
             job.log("ServiceApp confirms app_dirty=0; remaining boot blockers are shown in maintenance status")
-        job.set_progress(100)
-        job.log("App0 verified by ServiceApp; maintenance mode remains active")
-        return result
-    finally:
-        MIGRATION_LOCK.release()
+            job.set_progress(100)
+            job.log("App0 verified by ServiceApp; maintenance mode remains active")
+            return result
 
 
-def maintenance_reset_brew_state(base_url: str) -> dict:
-    if not MIGRATION_LOCK.acquire(blocking=False):
-        raise RuntimeError("Another device operation is running")
-    try:
-        return maintenance_http(base_url, "/api/brew-state/reset")
-    finally:
-        MIGRATION_LOCK.release()
+def maintenance_reset_brew_state(base_url: str, port: str) -> dict:
+    with maintenance_operation(port) as port, maintenance_target(base_url, port) as (base, _, _handle):
+        return maintenance_http(base, "/api/brew-state/reset")
 
 
 def maintenance_job(job: Job, base_url: str, port: str, baud: int, action: str) -> dict:
@@ -7043,14 +7089,21 @@ body .panel pre { max-width: 100%; overflow-x: auto; }
                         self._send_json(store.inventory(action, data, inventory_local_dir("mashplans"), inventory_root=inventory_root_dir()))
                 elif action == "pick-kbh":
                     self._send_json({"path": pick_file("KBH2 SQLite") or ""})
+                elif action in ("snapshot-load", "snapshot-save"):
+                    if data.get("profile") != designer_profile(load_app_config()):
+                        raise ValueError("Device profile changed")
+                    self._send_json(store.handle(action, data))
                 elif action == "snapshot-device":
                     if MIGRATION_LOCK.locked() or STATE.serial_access_lock.locked():
                         raise ValueError("Device busy")
                     config = load_app_config()
-                    profile = str(config.get("active_device_id") or "primary")
+                    profile = designer_profile(config)
                     if data.get("profile") != profile:
                         raise ValueError("Device profile changed")
-                    base = normalize_base_url(config["device_url"])
+                    profile_url = normalize_base_url(config["device_url"])
+                    if normalize_base_url(data.get("profile_url", profile_url)) != profile_url:
+                        raise ValueError("Device profile changed")
+                    base = normalize_base_url(data.get("base_url", profile_url))
                     fs = file_explorer(base)
                     payload = json.loads(fs.read("device", "/config.txt").decode("utf-8-sig"))
                     profiles = None
@@ -7106,6 +7159,10 @@ body .panel pre { max-width: 100%; overflow-x: auto; }
                             except Exception:
                                 # One unavailable worker must not invalidate the master's inventory.
                                 pass
+                    latest = load_app_config()
+                    if (designer_profile(latest) != profile or
+                            normalize_base_url(latest["device_url"]) != profile_url):
+                        raise ValueError("Device profile changed")
                     result = store.handle("snapshot-save", {"profile": profile, "config": payload,
                                                             "profiles": profiles, "remote": remote})
                     self._send_json(result)
@@ -7150,8 +7207,12 @@ body .panel pre { max-width: 100%; overflow-x: auto; }
                 return
             if path == "/api/firmware/update/start":
                 data = self._read_json()
+                base = normalize_base_url(data.get("base_url", ""))
+                preview = data.get("preview")
+                if not isinstance(preview, dict) or normalize_base_url(preview.get("base_url", "")) != base:
+                    raise ValueError("Device changed")
                 job = STATE.jobs.create("firmware-webupdate", "Firmware WebUpdate")
-                run_job(job, firmware_webupdate_job, str(data.get("base_url") or ""), bool(data.get("include_api", True)))
+                run_job(job, firmware_webupdate_job, base, bool(data.get("include_api", True)), preview=preview)
                 self._send_json({"job_id": job.id})
                 return
             if path == "/api/firmware/slot":
@@ -7382,7 +7443,7 @@ body .panel pre { max-width: 100%; overflow-x: auto; }
                         # Compare saved profile state separately from the captured upload target.
                         expected_profile = normalize_base_url(context.get("profile_url", base))
                         expected_target = normalize_base_url(context.get("target_url", base))
-                        if context.get("profile") != str(config.get("active_device_id") or "primary") or expected_profile != profile_base or expected_target != base:
+                        if context.get("profile") != designer_profile(config) or expected_profile != profile_base or expected_target != base:
                             raise ValueError("Gerät wurde gewechselt. Upload abgebrochen.")
                         plan = json.loads(base64.b64decode(data.get("content", ""), validate=True))
                         snap = context.get("snapshot") or {}
@@ -7390,7 +7451,7 @@ body .panel pre { max-width: 100%; overflow-x: auto; }
                             status = json_request(f"{base}/api/multidevice/status", timeout=10.0)
                             validate_master_target(snap, context["profile"], status)
                         latest = load_app_config()
-                        if str(latest.get("active_device_id") or "primary") != context["profile"] or normalize_base_url(latest["device_url"]) != profile_base:
+                        if designer_profile(latest) != context["profile"] or normalize_base_url(latest["device_url"]) != profile_base:
                             raise ValueError("Gerät wurde gewechselt. Upload abgebrochen.")
                     self._send_json(file_explorer(data.get("base_url", ""), data.get("local_folder", "") if data.get("side") == "local" else "").action(data))
                 return
@@ -7436,7 +7497,7 @@ body .panel pre { max-width: 100%; overflow-x: auto; }
                 return
             if path == "/api/maintenance/brew-state/reset":
                 data = self._read_json()
-                self._send_json(maintenance_reset_brew_state(data["base_url"]))
+                self._send_json(maintenance_reset_brew_state(data["base_url"], data.get("port", "")))
                 return
             if path == "/api/maintenance/firmware":
                 data = self._read_json()

@@ -552,7 +552,7 @@ I18N.en.maintenanceReason_line_too_long = "Maintenance command too long";
 
 let currentLang = "en";
 let appConfig = {
-  service_tool_version: "2.1.3",
+  service_tool_version: "2.1.4",
   language: "en",
   appearance: "light",
   debug_output: false,
@@ -573,6 +573,8 @@ let lastDeviceStatus = {
   version_source: ""
 };
 let firmwareUpdateState = null;
+let firmwareUpdatePreview = null;
+let firmwareCheckSequence = 0;
 let lastFirmwareUpdatePromptKey = "";
 let checkDeviceInFlight = null;
 let activeProcessPollInFlight = false;
@@ -612,7 +614,7 @@ function hideTestRunnerViaQuery() {
   return new URLSearchParams(window.location.search).get("hide_test") === "1";
 }
 function serviceToolTitle() {
-  return `Brautomat32 ServiceTool V ${appConfig.service_tool_version || "2.1.3"}`;
+  return `Brautomat32 ServiceTool V ${appConfig.service_tool_version || "2.1.4"}`;
 }
 
 function queueDeferredLoad(taskName, fn, delayMs = 0) {
@@ -806,6 +808,20 @@ function connectionRequestOptions(path, options) {
     }
     return { ...options, body: { ...body, base_url: verifiedSerialUrl() } };
   }
+  if (path.startsWith("/api/explorer/") && body.side === "local" && body.action !== "transfer") return options;
+  // Management requests already carry the selected target. Never reroute a pending operation.
+  if (Object.hasOwn(body, "base_url") && (path.startsWith("/api/explorer/") ||
+      path.startsWith("/api/inventory/") || path === "/api/designer/snapshot-device" ||
+      path === "/api/maintenance/firmware" || path === "/api/maintenance/brew-state/reset")) {
+    if (body.base_url !== managementDeviceUrl()) {
+      throw new Error(currentLang === "de" ? "Gerät wurde gewechselt." : "Device changed.");
+    }
+    if (!body.base_url) {
+      throw new Error(currentLang === "de" ? "Für den ausgewählten USB-Brautomat ist noch keine Netzwerkadresse bestätigt." :
+        "No network address has been verified for the selected USB Brautomat.");
+    }
+    return options;
+  }
   if (directSerialBinding() && Object.hasOwn(body, "base_url")) {
     const serialOnly = !!(body.serial_port || body.port) && (path.startsWith("/api/wifi/") ||
       path.startsWith("/api/maintenance/") || path === "/api/flash" || path === "/api/device/reboot");
@@ -821,8 +837,7 @@ function connectionRequestOptions(path, options) {
     const url = $("deviceUrl").value.trim();
     const serialOnly = path === "/api/maintenance/status" ||
       (path.startsWith("/api/wifi/") && !!body.serial_port);
-    const localOnly = body.side === "local" && path.startsWith("/api/explorer/");
-    if (!url && !serialOnly && !localOnly && path !== "/api/config") {
+    if (!url && !serialOnly && path !== "/api/config") {
       throw new Error(currentLang === "de"
         ? "Für das angeschlossene Gerät ist noch keine Netzwerkadresse bekannt. Bitte die Geräteverbindung prüfen."
         : "The connected device has no known network address yet. Please check its connection.");
@@ -1214,6 +1229,7 @@ async function downloadServiceToolUpdate() {
 }
 
 function closeFirmwareUpdateModal() {
+  firmwareUpdatePreview = null;
   $("firmwareUpdateModal")?.classList.add("hidden-panel");
   setInlineStatus("firmwareUpdateStatus", "");
 }
@@ -1272,6 +1288,9 @@ function renderFirmwareUpdate(data, explicit = false) {
 }
 
 async function checkFirmwareUpdate(explicit = false) {
+  const sequence = ++firmwareCheckSequence;
+  const target = managementTargetKey();
+  const current = () => sequence === firmwareCheckSequence && target === managementTargetKey();
   if (!deviceIsOnline()) {
     if (explicit) {
       setInlineStatus("firmwareUpdateHint", text("firmwareUpdateOffline"));
@@ -1284,17 +1303,21 @@ async function checkFirmwareUpdate(explicit = false) {
       method: "POST",
       body: { base_url: effectiveDeviceBaseUrl() }
     });
-    const promptKey = `${data?.current_version || "-"}>${data?.version || "-"}:${data?.ref || "-"}`;
+    if (!current()) return null;
+    const promptKey = `${target}:${data?.current_version || "-"}>${data?.version || "-"}:${data?.ref || "-"}`;
     const shouldShow = explicit || (data?.available === true && promptKey !== lastFirmwareUpdatePromptKey);
     if (shouldShow) {
       lastFirmwareUpdatePromptKey = promptKey;
+      firmwareUpdatePreview = data.available ? {target, data} : null;
       renderFirmwareUpdate(data, explicit);
-    } else {
+    } else if (!firmwareUpdatePreview) {
       firmwareUpdateState = data;
     }
     return data;
   } catch (err) {
+    if (!current()) return null;
     if (explicit) {
+      firmwareUpdatePreview = null;
       firmwareUpdateState = null;
       const modal = $("firmwareUpdateModal");
       const content = $("firmwareUpdateContent");
@@ -1315,9 +1338,17 @@ async function startFirmwareWebUpdate() {
   button.disabled = true;
   setInlineStatus("firmwareUpdateStatus", text("firmwareUpdateStarting"));
   try {
+    const checked = firmwareUpdatePreview;
+    if (!checked || checked.target !== managementTargetKey() || !deviceIsOnline()) {
+      closeFirmwareUpdateModal();
+      await checkFirmwareUpdate(true);
+      return;
+    }
+    const {device, current_version, version, ref, target_source} = checked.data;
+    const preview = {base_url: device.base_url, resolved_ip: device.resolved_ip, current_version, version, ref, target_source};
     const data = await api("/api/firmware/update/start", {
       method: "POST",
-      body: { base_url: effectiveDeviceBaseUrl(), include_api: true }
+      body: { base_url: effectiveDeviceBaseUrl(), include_api: true, preview }
     });
     setInlineStatus("firmwareUpdateStatus", text("firmwareUpdateStarted"));
     closeFirmwareUpdateModal();
@@ -2379,7 +2410,10 @@ function deviceIsOnline() {
 
 function effectiveDeviceBaseUrl() {
   if (directSerialBinding()) return verifiedSerialUrl();
-  const resolved = String(lastDeviceStatus?.base_url || "").trim();
+  if (lastDeviceStatus?.selection && lastDeviceStatus.selection !== connectionSelectionKey()) {
+    throw new Error(currentLang === "de" ? "Gerät wurde gewechselt." : "Device changed.");
+  }
+  const resolved = String(lastDeviceStatus?.verified_url || lastDeviceStatus?.base_url || "").trim();
   if (resolved) return resolved;
   if (temporarySerialConnection) return $("deviceUrl").value.trim();
   return ($("deviceUrl").value || "").trim() || "http://brautomat.local";
@@ -2634,13 +2668,27 @@ function managementDeviceAvailable() {
 }
 
 function managementDeviceUrl() {
-  const value = $("deviceUrl").value;
-  if (!managementServiceActive()) return value;
+  const value = $("deviceUrl").value.trim();
+  if (!managementServiceActive()) {
+    if (directSerialBinding()) return verifiedSerialUrl();
+    if (lastDeviceStatus?.selection && lastDeviceStatus.selection !== connectionSelectionKey()) return "";
+    if (lastDeviceStatus?.verified_url) return lastDeviceStatus.verified_url;
+    return value;
+  }
   try {
     const url = new URL(value.includes("://") ? value : `http://${value}`);
     if (url.hostname.toLowerCase() === "brautomat.local") url.hostname = "brautomat-service.local";
     return url.toString().replace(/\/$/, "");
   } catch (_) { return value; }
+}
+
+function connectionSelectionKey() {
+  return JSON.stringify([appConfig.profiles_enabled, appConfig.active_device_id, appConfig.device_url,
+    selectedConnectionPort, $("portSelect").value, $("deviceUrl").value.trim()]);
+}
+
+function managementTargetKey() {
+  return JSON.stringify([connectionSelectionKey(), managementServiceActive(), managementDeviceUrl()]);
 }
 
 async function loadInventory(kind, options = {}) {
@@ -2729,6 +2777,7 @@ async function inventoryAction(kind, action, side = "") {
   setSpinner(`${kind}Spinner`, true);
   setInlineStatus(`${kind}InlineStatus`, statusMap[action]);
   try {
+    const targetKey = managementTargetKey();
     const body = { kind, filename, maintenance: managementServiceActive(), base_url: managementDeviceUrl() };
     if (action === "device-rename" || action === "local-rename") {
       const suggestion = filename;
@@ -2741,7 +2790,7 @@ async function inventoryAction(kind, action, side = "") {
       body.new_name = entered.trim().toLowerCase().endsWith(".json") ? entered.trim() : `${entered.trim()}.json`;
     }
     const data = action === "local-to-device" && ["mashplans", "fermenterplans"].includes(kind)
-      ? await requestRecipeWrite(endpointMap[action], body, () => body.base_url === managementDeviceUrl())
+      ? await requestRecipeWrite(endpointMap[action], body, () => targetKey === managementTargetKey())
       : await api(endpointMap[action], { method: "POST", body });
     if (!data) {
       setSpinner(`${kind}Spinner`, false);
@@ -2799,10 +2848,11 @@ async function inventoryActionExplorer(kind, action, side = "") {
     if ((action === "local-delete" || action === "local-rename") && selected?.type === "parent") {
       throw new Error(currentLang === "de" ? "Dieser Eintrag kann nicht bearbeitet werden." : "This entry cannot be modified.");
     }
+    const targetKey = managementTargetKey();
     const body = { kind, filename, maintenance: managementServiceActive(), base_url: managementDeviceUrl(), local_dir: managementCurrentDir(kind) };
     if (action === "device-to-local" && localInventoryHasFile(kind, selected?.name || filename)) {
       const conflict = await askLocalCopyConflict(selected?.name || filename);
-      if (conflict === "abort") {
+      if (conflict === "abort" || targetKey !== managementTargetKey()) {
         setSpinner(`${kind}Spinner`, false);
         setInlineStatus(`${kind}InlineStatus`, "");
         return;
@@ -2834,7 +2884,7 @@ async function inventoryActionExplorer(kind, action, side = "") {
       body.name = normalized;
     }
     const data = action === "local-to-device" && ["mashplans", "fermenterplans"].includes(kind)
-      ? await requestRecipeWrite(endpointMap[action], body, () => body.base_url === managementDeviceUrl())
+      ? await requestRecipeWrite(endpointMap[action], body, () => targetKey === managementTargetKey())
       : await api(endpointMap[action], { method: "POST", body });
     if (!data) {
       setSpinner(`${kind}Spinner`, false);
@@ -3566,16 +3616,18 @@ async function pollActiveProcess() {
     updateActiveProcessState(null);
     return;
   }
+  const target = managementTargetKey();
   activeProcessPollInFlight = true;
   try {
     const process = await api("/api/device/process", {
       method: "POST",
       body: { base_url: effectiveDeviceBaseUrl() }
     });
+    if (target !== managementTargetKey()) return;
     lastDeviceStatus = { ...lastDeviceStatus, active_process: process };
     updateActiveProcessState(lastDeviceStatus);
   } catch (_err) {
-    updateActiveProcessState({active_process: {state: "unknown"}});
+    if (target === managementTargetKey()) updateActiveProcessState({active_process: {state: "unknown"}});
   } finally {
     activeProcessPollInFlight = false;
   }
@@ -3682,11 +3734,12 @@ async function checkDevice(options = {}) {
     updateDeviceConnectionState("checking");
   }
   setButtonsDisabled(["checkDevice"], true);
+  let checkedTarget;
   try {
     if (refreshPorts) {
       await loadPorts({ timeoutMs: 10000 });
     }
-    const checkedPort = selectedConnectionPort;
+    checkedTarget = connectionSelectionKey();
     const data = await api("/api/device/status", {
       method: "POST",
       timeoutMs: 30000,
@@ -3699,13 +3752,14 @@ async function checkDevice(options = {}) {
         profile_bound: !!activeConnectionProfile()
       }
     });
-    if (checkedPort !== selectedConnectionPort) return;
+    if (checkedTarget !== connectionSelectionKey()) return;
     if (temporarySerialConnection && data?.state === "online" && data.base_url) {
       $("deviceUrl").value = data.base_url;
       if (typeof refreshWorkspaceProfiles === "function") refreshWorkspaceProfiles();
     }
+    checkedTarget = null;
     const previousGeneration = packageGeneration();
-    lastDeviceStatus = { ...data, mode: data?.mode || null };
+    lastDeviceStatus = { ...data, selection: connectionSelectionKey(), mode: data?.mode || null };
     if (loadedPackageGeneration !== packageSelectionGeneration()) {
       loadPackages().then(loadRepoLanguages).catch(console.error);
     } else if (previousGeneration !== packageGeneration()) {
@@ -3729,6 +3783,7 @@ async function checkDevice(options = {}) {
     }
     writeStartupTrace(`checkDevice done: state=${data?.state || "-"} transport=${data?.transport || "-"} firmware=${String(data?.firmware || "").trim() || "-"}`);
   } catch (err) {
+    if (checkedTarget && checkedTarget !== connectionSelectionKey()) return;
     lastDeviceStatus = {
       state: "offline",
       firmware: "",
@@ -3741,6 +3796,7 @@ async function checkDevice(options = {}) {
     writeStartupTrace(`checkDevice failed: ${String(err)}; fallback-state=${"offline"}`);
     if (!silent) appendStatus("firmwareStatus", text("checkDevice"), String(err));
   } finally {
+    if (typeof syncExplorerContext === "function") syncExplorerContext();
     setButtonsDisabled(["checkDevice"], false);
   }
   })();
@@ -3822,7 +3878,7 @@ async function createBackup() {
     }
     setSpinner("backupSpinner", true);
     setInlineStatus("backupInlineStatus", currentLang === "de" ? "Erstelle Backup. Bitte warten ..." : "Creating backup. Please wait ...");
-    const data = await api("/api/backup", { method: "POST", body: { base_url: $("deviceUrl").value, include_api: $("includeApi").checked } });
+    const data = await api("/api/backup", { method: "POST", body: { base_url: effectiveDeviceBaseUrl(), include_api: $("includeApi").checked } });
     setStatus("backupRestoreStatus", "");
     appendStatus("backupRestoreStatus", text("backupTitle"), { job_started: data.job_id, status: "running" });
     watchJobToTarget(data.job_id, "backupRestoreStatus", text("backupTitle"), "backupInlineStatus", ["backupBtn"]).then(() => loadBackups().catch(console.error));
@@ -3841,19 +3897,24 @@ async function runRestore() {
     setSpinner("backupSpinner", true);
     setInlineStatus("backupInlineStatus", currentLang === "de" ? "Führe Restore aus. Bitte warten ..." : "Running restore. Please wait ...");
     const selected = selectedBackup();
+    const target = managementTargetKey();
+    const base_url = effectiveDeviceBaseUrl();
     const file = $("restoreFile").files[0];
     let data;
     if (selected) {
       data = await api("/api/backups/restore", {
         method: "POST",
-        body: { base_url: $("deviceUrl").value, filename: selected }
+        body: { base_url, filename: selected }
       });
     } else if (file) {
       const content = await file.arrayBuffer();
+      if (target !== managementTargetKey() || !deviceIsOnline()) {
+        throw new Error(currentLang === "de" ? "Gerät wurde gewechselt." : "Device changed.");
+      }
       data = await api("/api/restore", {
         method: "POST",
         body: {
-          base_url: $("deviceUrl").value,
+          base_url,
           filename: file.name,
           content_b64: arrayBufferToBase64(content)
         }
@@ -3864,11 +3925,12 @@ async function runRestore() {
     }
     setStatus("backupRestoreStatus", "");
     appendStatus("backupRestoreStatus", text("restoreTitle"), { job_started: data.job_id, status: "running" });
-    watchJobToTarget(data.job_id, "backupRestoreStatus", text("restoreTitle"), "backupInlineStatus", ["restoreBtn"]);
+    await watchJobToTarget(data.job_id, "backupRestoreStatus", text("restoreTitle"), "backupInlineStatus", ["restoreBtn"]);
   } catch (err) {
     appendStatus("backupRestoreStatus", text("restoreTitle"), String(err));
     setInlineStatus("backupInlineStatus", `Error: ${String(err)}`);
   } finally {
+    setSpinner("backupSpinner", false);
   }
 }
 
@@ -4242,7 +4304,7 @@ async function updateWebfiles() {
     const data = await api("/api/webfiles/update", {
       method: "POST",
       body: {
-        base_url: $("deviceUrl").value,
+        base_url: effectiveDeviceBaseUrl(),
         package_source: source,
         package_root: packageGeneration(),
         package_idf6: selectedPackageUsesIdf6(),
@@ -4301,7 +4363,7 @@ async function installLanguage() {
     const data = await api("/api/language/install", {
       method: "POST",
       body: {
-        base_url: $("deviceUrl").value,
+        base_url: effectiveDeviceBaseUrl(),
         package_source: source,
         package_root: packageGeneration(),
         package_idf6: selectedPackageUsesIdf6(),
@@ -4931,14 +4993,14 @@ async function repairMaintenanceFirmware() {
 }
 
 async function resetMaintenanceBrewState() {
-  if (maintenanceActive !== true || maintenanceBusy) return;
+  if (!managementServiceActive() || maintenanceBusy) return;
   if (!window.confirm(text("maintenanceResetConfirm"))) return;
   maintenanceBusy = true;
   renderMaintenanceButton();
   try {
     writeStartupTrace("maintenance brew-state reset requested", {force: true});
     const result = await api("/api/maintenance/brew-state/reset", {method: "POST", body: {
-      base_url: managementDeviceUrl()
+      base_url: managementDeviceUrl(), port: selectedConnectionPort
     }});
     const messages = currentLang === "de" ? {
       409: "Reset derzeit gesperrt: Gerät beschäftigt, Neustart geplant oder Gerätezustand unzulässig.",
@@ -5091,11 +5153,11 @@ function attachEvents() {
     applyDebugPanels();
   });
   $("deviceUrl").addEventListener("change", async () => {
+    lastDeviceStatus = {};
+    updateDeviceConnectionState("");
     if (!temporarySerialConnection) {
       await saveConfig({ device_url: $("deviceUrl").value.trim() || "http://brautomat.local" });
     }
-    lastDeviceStatus = {};
-    updateDeviceConnectionState("");
   });
   $("checkDevice").addEventListener("click", checkDevice);
   $("openDeviceUrl").addEventListener("click", openDeviceUrl);

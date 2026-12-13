@@ -30,6 +30,17 @@ class DeviceProfilesTests(unittest.TestCase):
         self.assertEqual(selected["telegraf"], original["telegraf"])
         self.assertEqual(len(app.load_app_config()["device_profiles"]), 2)
 
+    def test_direct_mode_keeps_saved_snapshots_separate(self):
+        app.change_device_profile({"action": "add", "port": "COM5", "url": "http://worker"})
+        saved = app.change_device_profile({"action": "select", "id": "primary"})
+        store = app.DesignerStore(self.path.parent / "designer", self.path)
+        store.handle("snapshot-save", {"profile": app.designer_profile(saved), "config": {"actors": [{"NAME": "A"}]}})
+        direct = app.change_device_profile({"action": "mode", "enabled": False})
+        store.handle("snapshot-save", {"profile": app.designer_profile(direct), "config": {"actors": [{"NAME": "B"}]}})
+        restored = app.change_device_profile({"action": "mode", "enabled": True})
+        self.assertEqual(app.designer_profile(restored), "primary")
+        self.assertEqual(store.handle("snapshot-load", {"profile": "primary"})["actors"][0]["NAME"], "A")
+
     def test_edit_and_remove_inactive_profile_keep_active_connection(self):
         added = app.change_device_profile({"action": "add", "name": "Worker", "port": "COM5", "url": "http://worker"})
         worker = added["active_device_id"]

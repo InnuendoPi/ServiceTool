@@ -88,5 +88,30 @@ vm.runInContext(extract('function serialPortScore(', 'async function loadPorts('
   assert.equal(vm.runInContext('connectionRequestOptions("/api/flash",{body:{base_url:"",port:"COM5"}}).body.base_url',ctx),'');
   ctx.lastDeviceStatus = {state:'online', serial_confirmed:true, serial_port:'COM5', base_url:'http://192.168.1.24'};
   assert.equal(vm.runInContext('connectionRequestOptions("/api/backup",{body:{base_url:"http://brautomat.local"}}).body.base_url',ctx),'http://192.168.1.24');
+  ctx.URL=URL;
+  ctx.managementServiceActive=()=>false;
+  nodes.deviceUrl.value='http://brautomat.local';
+  vm.runInContext(extract('function managementDeviceUrl()', 'async function loadInventory('),ctx);
+  const target=ctx.managementDeviceUrl();
+  assert.equal(target,'http://192.168.1.24');
+  const body={side:'device',base_url:target,designer_context:{target_url:target}};
+  const routed=ctx.connectionRequestOptions('/api/explorer/action',{body}).body;
+  assert.equal(routed.base_url,routed.designer_context.target_url);
+  ctx.lastDeviceStatus.base_url='http://192.168.1.25';
+  assert.throws(()=>ctx.connectionRequestOptions('/api/explorer/action',{body}),/gewechselt|Device changed/);
+  ctx.managementServiceActive=()=>true;
+  for(const path of ['/api/maintenance/firmware','/api/maintenance/brew-state/reset','/api/explorer/list']){
+    assert.equal(ctx.connectionRequestOptions(path,{body:{base_url:ctx.managementDeviceUrl()}}).body.base_url,'http://brautomat-service.local');
+  }
+  ctx.managementServiceActive=()=>false;
+  ctx.lastDeviceStatus={};
+  const local={body:{side:'local',base_url:''}};
+  assert.equal(ctx.connectionRequestOptions('/api/explorer/list',local),local);
+  assert.throws(()=>ctx.connectionRequestOptions('/api/explorer/action',{body:{...local.body,action:'transfer'}}),/Netzwerkadresse|network address/);
+  vm.runInContext('selectedConnectionPort=""',ctx);
+  ctx.lastDeviceStatus={selection:ctx.connectionSelectionKey(),verified_url:'http://192.0.2.1'};
+  assert.equal(ctx.managementDeviceUrl(),'http://192.0.2.1');
+  nodes.deviceUrl.value='http://other';
+  assert.equal(ctx.managementDeviceUrl(),'');
   console.log('Portwahl: aktives Profil bleibt gebunden und Direktverbindung nutzt die bestätigte USB-Adresse.');
 })().catch(error=>{console.error(error);process.exitCode=1;});
