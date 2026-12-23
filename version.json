@@ -5,17 +5,17 @@
   "notes": "Aktualisiert den Zertifikatsspeicher, die Ger\u00e4teerkennung per mDNS sowie die Bibliotheken f\u00fcr Verschl\u00fcsselung und LittleFS. Der KBH2-Import nutzt SQLite 3.55.0.",
   "windows": {
     "filename": "Brautomat32ServiceTool-win.zip",
-    "url": "",
-    "sha256": ""
+    "url": "https://github.com/InnuendoPi/ServiceTool/releases/download/v2.1.5/Brautomat32ServiceTool-win.zip",
+    "sha256": "d9e5e6cce3b6d3cf9a1eb249747a46de44322016e483b5adf78eed9bfca20fd5"
   },
   "linux": {
     "filename": "Brautomat32ServiceTool-linux.zip",
-    "url": "",
-    "sha256": ""
+    "url": "https://github.com/InnuendoPi/ServiceTool/releases/download/v2.1.5/Brautomat32ServiceTool-linux.zip",
+    "sha256": "54f2c2d76225ab0878eb3966faac4744c007f8778a151cd0dd1bad7bc5f39032"
   },
   "macos": {
     "filename": "Brautomat32ServiceTool-macos.zip",
-    "url": "",
-    "sha256": ""
+    "url": "https://github.com/InnuendoPi/ServiceTool/releases/download/v2.1.5/Brautomat32ServiceTool-macos.zip",
+    "sha256": "c8bcb57f99936912e3317e636988200cd2276200a7617a5e26754656f5f8da3b"
   }
 }
