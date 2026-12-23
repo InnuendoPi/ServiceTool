@@ -56,7 +56,8 @@ step does not authorize the remaining steps.
 ## Release Rules
 
 - Local Windows builds prefer `.venv/Scripts/python.exe`; create this environment
-  with Python 3.12, matching CI, and install `requirements.txt` plus `pyinstaller`.
+  with Python 3.14, matching CI. Install the application and pinned build tools
+  with `python -m pip install -r requirements-build.txt`.
   `SERVICE_TOOL_BUILD_PYTHON` can select another interpreter explicitly. The build
   rejects missing Tcl/Tk data before packaging and verifies it inside the EXE.
 

@@ -1,21 +1,21 @@
 {
   "tool": "Brautomat32 ServiceTool",
-  "version": "2.1.4",
-  "released_at": "2026-12-13",
-  "notes": "Korrigiert die Ger\u00e4tezuordnung bei der \u00dcbertragung von Maischepl\u00e4nen und bei Datei- und Wartungsaktionen.",
+  "version": "2.1.5",
+  "released_at": "2026-12-23",
+  "notes": "Aktualisiert den Zertifikatsspeicher, die Ger\u00e4teerkennung per mDNS sowie die Bibliotheken f\u00fcr Verschl\u00fcsselung und LittleFS. Der KBH2-Import nutzt SQLite 3.55.0.",
   "windows": {
     "filename": "Brautomat32ServiceTool-win.zip",
-    "url": "https://github.com/InnuendoPi/ServiceTool/releases/download/v2.1.4/Brautomat32ServiceTool-win.zip",
-    "sha256": "44f1ce8465688c0036916d10f33ac9d76c8368108c47051a14aa44c63a7cf5aa"
+    "url": "",
+    "sha256": ""
   },
   "linux": {
     "filename": "Brautomat32ServiceTool-linux.zip",
-    "url": "https://github.com/InnuendoPi/ServiceTool/releases/download/v2.1.4/Brautomat32ServiceTool-linux.zip",
-    "sha256": "9ce150d1c9285240fec609fc9112cbad3e2dd449fca60b0c93bbfd478c721feb"
+    "url": "",
+    "sha256": ""
   },
   "macos": {
     "filename": "Brautomat32ServiceTool-macos.zip",
-    "url": "https://github.com/InnuendoPi/ServiceTool/releases/download/v2.1.4/Brautomat32ServiceTool-macos.zip",
-    "sha256": "47c7b9f626015ddf0de75ce24a56a1371385c9732c3f781f17776742b33632e1"
+    "url": "",
+    "sha256": ""
   }
 }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.5 Security Updates
+
+- Sicherheitsupdates für den Zertifikatsspeicher und die Geräteerkennung
+  per mDNS.
+- Bibliotheken für Verschlüsselung und LittleFS aktualisiert.
+- SQLite für lesenden Zugriff auf kbh2 Datenbank aktualisiert auf Version 3.55.0.
+
 ## 2.1.4
 
 - Der Rezeptplaner überträgt Maischepläne auch dann, wenn im Profil

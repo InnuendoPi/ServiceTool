@@ -416,7 +416,7 @@ development.
 
 Requirements:
 
-- Python 3.12
+- Python 3.14
 - dependencies from `requirements.txt`
 - a supported browser
 

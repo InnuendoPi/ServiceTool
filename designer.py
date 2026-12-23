@@ -8,11 +8,12 @@ import json
 import math
 from pathlib import Path
 import re
-import sqlite3
 import threading
 import time
 from urllib import request, parse, error
 import uuid
+
+import apsw
 
 
 MAX_JSON = 8 * 1024 * 1024
@@ -350,28 +351,35 @@ def kbh_database(path):
         # SQLite rejects non-local URI authorities. Keep the UNC server in
         # the path instead, with an empty authority and both leading slashes.
         uri = "file:////" + parts.netloc + parts.path
-    connection = sqlite3.connect(uri + "?mode=ro", uri=True, timeout=2)
-    connection.row_factory = sqlite3.Row
-    connection.execute("PRAGMA query_only=ON")
-    return connection
+    flags = apsw.SQLITE_OPEN_READONLY | apsw.SQLITE_OPEN_URI
+    connection = apsw.Connection(uri + "?mode=ro", flags=flags)
+    try:
+        connection.set_busy_timeout(2000)
+        connection.execute("PRAGMA query_only=ON")
+        connection.execute("PRAGMA trusted_schema=OFF")
+        return connection
+    except Exception:
+        connection.close()
+        raise
 
 
 def kbh_read(path, sud_id=None):
     db = kbh_database(path)
     try:
+        db.row_trace = lambda cursor, row: {col[0]: value for col, value in zip(cursor.get_description(), row)}
         db.execute("BEGIN")
         if sud_id is None:
             columns = {r["name"] for r in db.execute('PRAGMA table_info("Sud")')}
             saved = 'Gespeichert' if 'Gespeichert' in columns else 'NULL'
             watchlist = 'MerklistenID' if 'MerklistenID' in columns else '0'
-            return [dict(r) for r in db.execute(
+            return list(db.execute(
                 'SELECT ID AS id, Sudname AS name, Status AS status, Sudnummer AS number, '
                 'Braudatum AS brewed_at, Erstellt AS created_at, '
-                f'{saved} AS saved_at, {watchlist} AS watchlist_id FROM Sud ORDER BY ID DESC')]
+                f'{saved} AS saved_at, {watchlist} AS watchlist_id FROM Sud ORDER BY ID DESC'))
         row = db.execute("SELECT * FROM Sud WHERE ID=?", (int(sud_id),)).fetchone()
         if row is None:
             raise ValueError("Recipe not found")
-        result = {"Sud": dict(row)}
+        result = {"Sud": row}
         for table in ("Maischplan", "Hopfengaben", "WeitereZutatenGaben"):
             result[table] = [{k: r[k] for k in r.keys() if k not in ("ID", "SudID")}
                              for r in db.execute(f'SELECT * FROM "{table}" WHERE SudID=? ORDER BY ID', (int(sud_id),))]

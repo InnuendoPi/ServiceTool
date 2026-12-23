@@ -552,7 +552,7 @@ I18N.en.maintenanceReason_line_too_long = "Maintenance command too long";
 
 let currentLang = "en";
 let appConfig = {
-  service_tool_version: "2.1.4",
+  service_tool_version: "2.1.5",
   language: "en",
   appearance: "light",
   debug_output: false,
@@ -614,7 +614,7 @@ function hideTestRunnerViaQuery() {
   return new URLSearchParams(window.location.search).get("hide_test") === "1";
 }
 function serviceToolTitle() {
-  return `Brautomat32 ServiceTool V ${appConfig.service_tool_version || "2.1.4"}`;
+  return `Brautomat32 ServiceTool V ${appConfig.service_tool_version || "2.1.5"}`;
 }
 
 function queueDeferredLoad(taskName, fn, delayMs = 0) {
