@@ -1,21 +1,21 @@
 {
   "tool": "Brautomat32 ServiceTool",
   "version": "2.2.0",
-  "released_at": "",
+  "released_at": "2026-12-29",
   "notes": "",
   "windows": {
     "filename": "Brautomat32ServiceTool-win.zip",
-    "url": "",
-    "sha256": ""
+    "url": "https://github.com/InnuendoPi/ServiceTool/releases/download/v2.2.0/Brautomat32ServiceTool-win.zip",
+    "sha256": "f30695a3cd8e35f49582c690fb7178ceafac93b44cda08cd86475de753253591"
   },
   "linux": {
     "filename": "Brautomat32ServiceTool-linux.zip",
-    "url": "",
-    "sha256": ""
+    "url": "https://github.com/InnuendoPi/ServiceTool/releases/download/v2.2.0/Brautomat32ServiceTool-linux.zip",
+    "sha256": "3a6f0c1fa904e4d5c5f8ab8060e2616822b8af34b602737c7fd2bf2fa4ce6b30"
   },
   "macos": {
     "filename": "Brautomat32ServiceTool-macos.zip",
-    "url": "",
-    "sha256": ""
+    "url": "https://github.com/InnuendoPi/ServiceTool/releases/download/v2.2.0/Brautomat32ServiceTool-macos.zip",
+    "sha256": "fa924c462fa1503f34e0ef78e992a8a2567dc23d693f71478091f17afa5e5515"
   }
 }
