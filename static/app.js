@@ -552,7 +552,7 @@ I18N.en.maintenanceReason_line_too_long = "Maintenance command too long";
 
 let currentLang = "en";
 let appConfig = {
-  service_tool_version: "2.1.5",
+  service_tool_version: "2.2.0",
   language: "en",
   appearance: "light",
   debug_output: false,
@@ -614,7 +614,7 @@ function hideTestRunnerViaQuery() {
   return new URLSearchParams(window.location.search).get("hide_test") === "1";
 }
 function serviceToolTitle() {
-  return `Brautomat32 ServiceTool V ${appConfig.service_tool_version || "2.1.5"}`;
+  return `Brautomat32 ServiceTool V ${appConfig.service_tool_version || "2.2.0"}`;
 }
 
 function queueDeferredLoad(taskName, fn, delayMs = 0) {
@@ -1377,6 +1377,12 @@ async function loadOverview() {
   if (typeof ServiceToolTheme !== "undefined") ServiceToolTheme.apply(appConfig.appearance);
   $("deviceUrl").value = appConfig.device_url || "http://brautomat.local";
   $("packageSource").value = appConfig.package_source || "release";
+  if (!$("packageSource").value) {
+    // Removed or unknown source: discard its stale package path.
+    $("packageSource").value = appConfig.package_source = "release_idf6";
+    appConfig.package_dir = "";
+    appConfig.package_ref = "";
+  }
   $("packageVersion").value = appConfig.package_dir || "";
   $("packageDir").value = $("packageSource").value === "open"
     ? openPackageDirValue()
@@ -2032,14 +2038,19 @@ function managementSortValue(file, sortKey) {
 
 function sortInventoryFiles(listId, files) {
   const state = managementSortFor(listId);
+  return sortedFiles(files, state, managementSortValue, true);
+}
+
+function sortedFiles(files, state, sortValue, foldersFirst = false) {
   const direction = state.direction === "desc" ? -1 : 1;
   const locale = currentLang === "de" ? "de" : "en";
   return [...files].sort((leftFile, rightFile) => {
-    const leftDir = leftFile?.type === "dir" ? 0 : 1;
-    const rightDir = rightFile?.type === "dir" ? 0 : 1;
-    if (leftDir !== rightDir) return leftDir - rightDir;
-    const left = managementSortValue(leftFile, state.key);
-    const right = managementSortValue(rightFile, state.key);
+    if (foldersFirst) {
+      const byFolder = Number(rightFile?.type === "dir") - Number(leftFile?.type === "dir");
+      if (byFolder) return byFolder;
+    }
+    const left = sortValue(leftFile, state.key);
+    const right = sortValue(rightFile, state.key);
     let result = 0;
     if (state.key === "size") {
       result = left - right;
@@ -2061,22 +2072,7 @@ function backupSortValue(file, sortKey) {
 }
 
 function sortBackupFiles(files) {
-  const direction = backupSortState.direction === "desc" ? -1 : 1;
-  const locale = currentLang === "de" ? "de" : "en";
-  return [...files].sort((leftFile, rightFile) => {
-    const left = backupSortValue(leftFile, backupSortState.key);
-    const right = backupSortValue(rightFile, backupSortState.key);
-    let result = 0;
-    if (backupSortState.key === "size") {
-      result = left - right;
-    } else {
-      result = String(left).localeCompare(String(right), locale, { numeric: true, sensitivity: "base" });
-    }
-    if (result === 0) {
-      result = String(leftFile?.name || "").localeCompare(String(rightFile?.name || ""), locale, { numeric: true, sensitivity: "base" });
-    }
-    return result * direction;
-  });
+  return sortedFiles(files, backupSortState, backupSortValue);
 }
 
 function managementSelectionKey(kind, side) {
@@ -4400,8 +4396,8 @@ async function startMigration() {
   try {
     if ($("packageSource").value !== "open" && (!packageSelectionReady || loadedPackageGeneration !== "Updates")) {
       setInlineStatus("migrationInlineStatus", currentLang === "de"
-        ? "Bitte ein geprüftes Migrationspaket auswählen, z. B. IDF6 Development."
-        : "Select a verified migration package, e.g. IDF6 Development.");
+        ? "Bitte ein geprüftes Migrationspaket auswählen, z. B. Latest Development ESP-IDF6."
+        : "Select a verified migration package, e.g. Latest Development ESP-IDF6.");
       return;
     }
     if (!requireOnlineForDeviceAction("migrationInlineStatus", "migrationStatus", text("migrationTitle"))) {
@@ -4637,21 +4633,7 @@ async function copySerialLog() {
     .join("\n");
   if (!content.trim()) return;
   try {
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(content);
-    } else {
-      const textarea = document.createElement("textarea");
-      textarea.value = content;
-      textarea.setAttribute("readonly", "");
-      textarea.style.position = "fixed";
-      textarea.style.opacity = "0";
-      textarea.style.pointerEvents = "none";
-      document.body.appendChild(textarea);
-      textarea.focus();
-      textarea.select();
-      if (!document.execCommand("copy")) { textarea.remove(); throw new Error(currentLang === "de" ? "Kopieren fehlgeschlagen." : "Copy failed."); }
-      document.body.removeChild(textarea);
-    }
+    await copyPlainTextToClipboard(content);
     appendLocalSerialLine(currentLang === "de" ? "Log in Zwischenablage kopiert" : "Log copied to clipboard");
   } catch (err) {
     appendLocalSerialLine(`${currentLang === "de" ? "Copy fehlgeschlagen" : "Copy failed"}: ${String(err)}`);
@@ -5091,7 +5073,10 @@ function placeFirmwareSelection(name) {
 
 function activateTab(name) {
   if (name !== "start" && typeof startState !== "undefined" && startState?.busy) return;
-  if (name === "designer") openDesigner().catch(console.error);
+  if (name === "designer") {
+    pd.designerReady = openDesigner();
+    pd.designerReady.catch(console.error);
+  }
   if (name !== "management" && typeof explorerCanLeave === "function" && !explorerCanLeave()) return;
   if (typeof workspaceTabActivated === "function") workspaceTabActivated(name);
   if (flashConnectionReturn && workspaceView !== "connection") {

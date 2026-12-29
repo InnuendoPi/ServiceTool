@@ -12,7 +12,7 @@ Die Migration unterstützt ESP32-Geräte mit 4 MiB Flash.
 1. Alle Brau- und Fermenterprozesse beenden. Den Brautomat per USB anschließen
    und sicherstellen, dass er über seine Geräte-URL erreichbar ist.
 2. **Assistenten → Firmware migrieren** öffnen und das Gerät prüfen lassen.
-   Soll ein Paket manuell gewählt werden, **Service → Migration** öffnen und
+   Soll ein Paket manuell gewählt werden, **Firmware → Migration** öffnen und
    unter **Gerät** den COM-Port kontrollieren.
 3. Zielversion prüfen und **Migration starten** wählen. USB und Stromversorgung
    bis zum Abschluss verbunden lassen. Der aktuelle Arbeitsschritt wird
@@ -53,7 +53,7 @@ Ein neuer Backupordner enthält:
 - `backup.json`: unverändertes API-Backup der Firmware.
 - `report.json`: Angaben zur Sicherung und zum Migrationsverlauf.
 
-Für **Restore Backup** unter **Service → Migration** das Gerät über seine URL
+Für **Restore Backup** unter **Firmware → Migration** das Gerät über seine URL
 verbinden und den Backupordner wählen. Die Einstellungen werden über die
 Restore-API zurückgespielt.
 Die installierte Firmware bleibt erhalten; ein Firmware-Rückwechsel erfolgt

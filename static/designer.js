@@ -218,9 +218,9 @@ function pdVersionRow(list,entry,version,latest,open,remove,date) {
   const label=pdElement('button',version?'Version '+version+(latest?' · '+pdText('Neueste','Latest'):''):(entry.name||'').replace(/\.json$/i,''),'ghost explorer-filename');label.type='button';
   label.addEventListener('click',()=>pdRun(open));name.append(label);
   row.append(name,pdElement('td',exDate(entry.created_at)),pdElement('td',date));
-  const actions=pdElement('td','','version-actions');exTrash(actions,pdText('Löschen','Delete'),remove);row.append(actions);list.append(row);
+  const actions=pdElement('td','','version-actions');if(remove)exTrash(actions,pdText('Löschen','Delete'),remove);row.append(actions);list.append(row);
 }
-async function pdDrafts(compare=false,{container=null,onOpen=null,isCurrent=()=>true}={}) {
+async function pdDrafts(compare=false,{container=null,onOpen=null,onPick=null,isCurrent=()=>true}={}) {
   const body=container||pdDialog(compare?pdText('Maischeplan vergleichen','Compare mash plan'):pdText('Entwürfe','Drafts')),expanded=new Set();
   if(container){body.replaceChildren();body.append(pdElement('h3',pdText('Entwürfe','Drafts')));}
   if(compare){const heading=pdNode('Dialog').children[0];heading.className='designer-compare-heading';const file=pdButton('file-text2','Mit Datei vergleichen','Compare with file',()=>pdImportFile(true));file.id='designerCompareFile';heading.append(file);}
@@ -245,15 +245,21 @@ async function pdDrafts(compare=false,{container=null,onOpen=null,isCurrent=()=>
     const ordered=[...groups].sort((a,b)=>{const result=String(a[1][0][sort]??'').localeCompare(String(b[1][0][sort]??''),currentLang,{numeric:true});return descending?-result:result;});
     for(const [key,group] of ordered){
       group.sort((a,b)=>(b.version||1)-(a.version||1));const latest=group[0];
-      const open=async entry=>{if(!isCurrent())return;const value=await pdApi('load',{id:entry.id});if(!isCurrent())return;if(compare){pd.comparison=value;pd.comparisonSource='draft';}else if(!await pdAccept(value))return;if(!container)pdNode('Dialog').close();pdRender();if(onOpen)onOpen();};
-      if(group.length===1){pdVersionRow(rows,latest,null,false,()=>open(latest),()=>remove(latest,false),exDate(latest.updated_at));continue;}
+      const open=async entry=>{
+        if(!isCurrent())return;
+        const value=await pdApi('load',{id:entry.id});
+        if(!isCurrent())return;
+        if(onPick)return onPick(value);
+        if(compare){pd.comparison=value;pd.comparisonSource='draft';}else if(!await pdAccept(value))return;
+        if(!container)pdNode('Dialog').close();pdRender();if(onOpen)onOpen();
+      };
+      if(group.length===1){pdVersionRow(rows,latest,null,false,()=>open(latest),onPick?null:()=>remove(latest,false),exDate(latest.updated_at));continue;}
       const row=pdElement('tr','','version-group'),name=pdElement('td');
       exVersionHeading(name,latest.name||pdText('Ohne Namen','Unnamed'),group.length,expanded.has(key),()=>pdRun(async()=>{if(expanded.has(key))expanded.delete(key);else expanded.add(key);await reload();}),false);
-      const actions=pdElement('td');exTrash(actions,pdText('Löschen','Delete'),()=>remove(latest,true));
+      const actions=pdElement('td');if(!onPick)exTrash(actions,pdText('Löschen','Delete'),()=>remove(latest,true));
       row.append(name,pdElement('td',exDate(latest.created_at)),pdElement('td',exDate(latest.updated_at)),actions);rows.append(row);
-      if(expanded.has(key))for(const entry of group)pdVersionRow(rows,entry,entry.version||1,entry===latest,async()=>{
-        if(!isCurrent())return;const value=await pdApi('load',{id:entry.id});if(!isCurrent())return;if(compare){pd.comparison=value;pd.comparisonSource='draft';}else if(!await pdAccept(value))return;if(!container)pdNode('Dialog').close();pdRender();if(onOpen)onOpen();
-      },()=>remove(entry,false),exDate(entry.updated_at));
+      if(expanded.has(key))for(const entry of group)pdVersionRow(rows,entry,entry.version||1,entry===latest,
+        ()=>open(entry),onPick?null:()=>remove(entry,false),exDate(entry.updated_at));
     }
   };await reload();
 }
@@ -415,7 +421,7 @@ async function pdKbhSource(compare=false) {
   }
   render();
 }
-async function pdInventoryBrowser(container,{foldersOnly=false,initial='/',boundary=null,onOpen=()=>{},onPath=()=>{}}={}) {
+async function pdInventoryBrowser(container,{foldersOnly=false,readOnly=false,initial='/',boundary=null,onOpen=()=>{},onPath=()=>{}}={}) {
   const nav=pdElement('nav'),tools=pdElement('div','','actions'),shell=pdElement('div','','file-table-shell designer-inventory explorer'),table=pdElement('table','','file-table'),head=pdElement('thead'),columns=pdElement('tr'),list=pdElement('tbody');
   if(foldersOnly)container.append(nav,tools);container.append(shell);shell.append(table);table.append(head,list);
   let path=initial,rows=[],request=0,sort='name',descending=false;const expanded=new Set(),headers=[];
@@ -449,12 +455,12 @@ async function pdInventoryBrowser(container,{foldersOnly=false,initial='/',bound
     });
     for(const {file,versions} of groups){
       if(file.type==='dir'){folderRow(file.name,file.path);continue;}
-      if(!versions.length){pdVersionRow(list,file,null,false,()=>onOpen(file),()=>remove(file,false),exDate(file.mtime));continue;}
+      if(!versions.length){pdVersionRow(list,file,null,false,()=>onOpen(file),readOnly?null:()=>remove(file,false),exDate(file.mtime));continue;}
       const row=pdElement('tr','','version-group'),name=pdElement('td');
       exVersionHeading(name,file.name.replace(/\.json$/i,''),versions.length,expanded.has(file.path),()=>{if(expanded.has(file.path))expanded.delete(file.path);else expanded.add(file.path);render();},false);
-      const actions=pdElement('td');exTrash(actions,pdText('Löschen','Delete'),()=>remove(file,true));
+      const actions=pdElement('td');if(!readOnly)exTrash(actions,pdText('Löschen','Delete'),()=>remove(file,true));
       row.append(name,pdElement('td',exDate(file.created_at)),pdElement('td',exDate(file.mtime)),actions);list.append(row);
-      if(expanded.has(file.path))for(const entry of versions)pdVersionRow(list,entry.file,entry.version,entry===versions[0],()=>onOpen(entry.file),()=>remove(entry.file,false),exDate(entry.file.mtime));
+      if(expanded.has(file.path))for(const entry of versions)pdVersionRow(list,entry.file,entry.version,entry===versions[0],()=>onOpen(entry.file),readOnly?null:()=>remove(entry.file,false),exDate(entry.file.mtime));
     }
   };
   const load=async location=>{

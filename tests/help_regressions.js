@@ -48,6 +48,9 @@ function helpContext(fetch) {
   assert.match(rendered,/<code>code<\/code>/);
   assert.ok(!rendered.includes('<script>'));
   assert.ok(!rendered.includes('href="javascript:'));
+  assert.match(run('guideInline("[USGS](https://pubs.usgs.gov/test.pdf#page=38)")'),
+    /href="https:\/\/pubs.usgs.gov\/test.pdf#page=38" target="_blank" rel="noopener noreferrer"/);
+  assert.ok(!run('guideInline("![Image](https://example.com/image.png)")').includes('href='));
   assert.match(rendered,/data-guide-chapter="migration"/);
   ctx.markdown='### Wrapped text\n\nA paragraph with\na soft line break.\n\n1. A list item with\n   a continuation.\n2. Another item.';
   const wrapped=run('guideMarkdown(markdown)');
@@ -55,10 +58,10 @@ function helpContext(fetch) {
   assert.match(wrapped,/<li>A list item with a continuation\.<\/li>/);
   assert.match(wrapped,/<h3>Wrapped text<\/h3>/);
 
-  ctx.markdown='![Overview](img/planner-overview-de.png)\nCaption text.\n\n![Unsafe](https://example.com/a.png)\n\n![Traversal](img/../../a.png)';
+  ctx.markdown='![Overview](img/example-de.png)\nCaption text.\n\n![Unsafe](https://example.com/a.png)\n\n![Traversal](img/../../a.png)';
   const screenshots=run('guideMarkdown(markdown)');
   assert.match(screenshots,/<figure class="guide-screenshot">/);
-  assert.ok(screenshots.includes('src="/help/img/planner-overview-de.png"'));
+  assert.ok(screenshots.includes('src="/help/img/example-de.png"'));
   assert.match(screenshots,/<p>Caption text.<\/p>/);
   assert.equal((screenshots.match(/<img /g)||[]).length,1);
   for(const book of Object.values(books))for(const match of book.matchAll(/!\[[^\]]*\]\(img\/([^)]*)\)/g))assert.ok(fs.existsSync('static/help/img/'+match[1]));
@@ -84,13 +87,13 @@ function helpContext(fetch) {
   assert.equal(requests,1, 'help uses its local in-memory cache');
   ctx.workspaceView='designer';
   run('openGuideBook()');
-  assert.match(nodes.guideContent.innerHTML,/<h2>Rezept Planer<\/h2>/);
+  assert.match(nodes.guideContent.innerHTML,/<h2>Maischeplaner<\/h2>/);
   ctx.workspaceView='settings';
   run('openGuideBook()');
   assert.match(nodes.guideContent.innerHTML,/<h2>Einstellungen<\/h2>/);
   assert.equal(nodes.guideSearch.focused,true);
   run('closeGuideBook()');
-  assert.equal(nodes.workspaceMenuToggle.focused,true);
+  assert.equal(nodes.openGuide.focused,true);
 
   ctx.currentLang='en';
   ctx.fetch=async()=>({ok:false,status:404});

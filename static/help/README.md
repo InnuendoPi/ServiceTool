@@ -22,7 +22,7 @@ unordered and numbered lists, bold text, inline code, and chapter links such
 as `[Migration](#migration)`. Link fragments must match the chapter heading's
 Markdown anchor in the corresponding language. A `:::details Title` line
 opens a technical-details section; a standalone `:::` closes it. Raw HTML
-is escaped. External links and embedded scripts are not rendered.
+is escaped. HTTPS links open in a new tab. Scripts are never executed.
 
 Verify instructions against the corresponding UI and device workflow before
 editing. Do not turn intended behavior into a claim of hardware verification.
@@ -30,5 +30,9 @@ editing. Do not turn intended behavior into a claim of hardware verification.
 Screenshots use a standalone `![Caption](img/name.png)` line, with blank lines
 before and after it. Only local PNG, JPG and WebP files with simple filenames
 below `static/help/img/` are rendered. Clicking opens the image at full size.
-Use example data and matching DE/EN screenshots. The planner screenshots show
-the repository UI rendered offline; they do not document a live device session.
+Use example data and matching DE/EN screenshots. Remove obsolete images
+when replacing them. Every file under `static/help/` ships with the app.
+
+The brew day calculators use `brautag-de.md` and `brautag-en.md` for their
+calculation notes. Keep these files in sync with the formulas and sources.
+The nine-chapter structure applies only to `de.md` and `en.md`.

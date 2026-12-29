@@ -62,6 +62,19 @@ class PinnedEsptoolTests(unittest.TestCase):
                     app.ensure_esptool_available()
                 query.assert_called_once_with("https://api.github.com/repos/espressif/esptool/releases/tags/v5.7.0", timeout=15)
 
+    def test_unverified_download_never_extracted(self):
+        for digest in (None, "sha256:" + "0" * 64):
+            asset = {"name": app.esptool_platform_asset()[0], "digest": digest}
+            with (tempfile.TemporaryDirectory() as directory,
+                  patch.object(app, "TOOLS_CACHE_DIR", Path(directory)),
+                  patch.object(app, "bundled_esptool_path", return_value=None),
+                  patch.object(app, "json_request", return_value={"tag_name": "v5.7.0", "assets": [asset]}),
+                  patch.object(app, "download_to_file", side_effect=lambda url, p, timeout: p.write_bytes(b"bad")),
+                  patch.object(app, "extract_esptool_archive") as extract):
+                with self.assertRaisesRegex(RuntimeError, "digest|checksum"):
+                    app.ensure_esptool_available()
+                extract.assert_not_called()
+
     def test_all_platforms_use_selected_release(self):
         for system, arch, suffix in [("Windows", "AMD64", "windows-amd64.zip"),
                 ("Linux", "x86_64", "linux-amd64.tar.gz"),

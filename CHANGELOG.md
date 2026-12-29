@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.2.0 – Unveröffentlicht
+
+- Die Seitenleiste bündelt Gerätefunktionen und Brautag. Den Schnellzugriff
+  stellst du selbst zusammen.
+- „Mein Sud“ übernimmt Rezepte aus KBH2, Brewfather und MMuM oder manuelle
+  Eingaben. Maischepläne aus Inventar und Entwürfen lassen sich verknüpfen.
+  Die Zuordnung bleibt beim Umbenennen im Explorer erhalten.
+- „Brauwasser Aufbereitung“ berechnet Zugaben anhand von Wasserprofil,
+  Zielwerten und Schüttung. Die Säurebilanz berücksichtigt bestätigte
+  pH-Korrekturen.
+- „Sud Kontrolle“ verbindet pH-Verlauf, Messwerte, Verdünnen und Kühlen.
+  Die Sudhausausbeute wird aus der Messung bei Kochende berechnet.
+  Messwerte lassen sich mit Brewfather abgleichen oder manuell in KBH2
+  übernehmen.
+- USB-Installation mit Zeitlimit für Löschen und Schreiben. Das ServiceTool
+  prüft die SHA-256-Prüfsumme vor dem Entpacken von esptool-Downloads.
+
 ## 2.1.5 Security Updates
 
 - Sicherheitsupdates für den Zertifikatsspeicher und die Geräteerkennung

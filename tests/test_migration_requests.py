@@ -111,7 +111,7 @@ class MigrationRequestTests(unittest.TestCase):
     def test_catalog_keeps_url_but_not_availability(self):
         with patch.object(app, "package_location", side_effect=OSError("limit")):
             catalog = app.package_catalog("1.66.1", purpose="migration")
-        item = next(p for p in catalog["packages"] if p["key"] == "development_170")
+        item = next(p for p in catalog["packages"] if p["key"] == "development_idf6")
         self.assertIn("development/Updates/", item["path"])
         self.assertFalse(item["available"])
         self.assertEqual(item["error"], "limit")

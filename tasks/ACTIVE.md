@@ -1,13 +1,10 @@
 # Aktive ServiceTool-Aufgaben
 
-Die Quellkorrekturen für 1.7.7 sind im
-[Abschlussbericht](archive/servicetool-1.7.7-review-fixes.md) dokumentiert.
-Die nachfolgenden Geräte- und Releaseprüfungen bleiben davon getrennt.
+Stand für 2.2.0. Frühere Geräteprüfungen gelten für den jeweils getesteten
+Stand. Die Liste erteilt keinen Auftrag zur Ausführung.
 
-Dokumentationsabgleich: 18.09.2026. Diese Liste ist kein Auftrag zur Ausführung
-der aufgeführten Prüfungen. Frühere Gerätebestätigungen gelten für den damals
-getesteten Stand und belegen keine Abnahme späterer Änderungen, insbesondere
-des verkürzten Migrationsablaufs von 1.7.11.
+Abgeschlossen sind die [Repository-Ausgliederung](archive/repository-ausgliederung.md)
+und die [Quellkorrekturen für 1.7.7](archive/servicetool-1.7.7-review-fixes.md).
 
 ## Geräteabnahme für Migration und Wartung
 
@@ -39,41 +36,13 @@ Hauptfirmware und ServiceApp anhand ihres Schnittstellenvertrags klären.
 Die Paketprüfung unterstützt Ziele ab 1.67.0 mit passender
 ServiceApp-Partitionstabelle; die Versionsnummer allein genügt nicht.
 
-## Repository-Ausgliederung
-
-**Status:** abgeschlossen
-
-**Ziel:** Das ServiceTool als eigenständiges Repository für gemeinsame
-Entwicklung bereitstellen.
-
-**Ergebnis:**
-
-- Produktquellen, Buildskripte und statische UI-Dateien sind übernommen.
-- Release-Binärdateien und lokale Laufzeitdaten sind ausgeschlossen.
-- GitHub Actions baut manuell für Windows, Linux und macOS. Ohne
-  `Publish release` entstehen Workflow-Artefakte; mit dieser Option werden
-  zusätzlich Release und Update-Manifest veröffentlicht.
-- Der Test-Runner bleibt im privaten Firmware-Repository.
-
-**Releasekanal:**
-
-- `version.json` und die Anwendung verwenden das Repository `ServiceTool`.
-- Endnutzerpakete werden als GitHub Release Assets veröffentlicht.
-
 ## Migration bestehender Installationen
 
-**Status:** externe Folgeaufgabe
+**Status:** Historischer Prüfpunkt für Altinstallationen
 
 **Ziel:** Bereits installierte ServiceTool-Versionen auf den neuen
 Releasekanal umleiten.
 
-**Erforderliche externe Aktion:**
-
-- Im bisherigen Brautomat32-Repository einmalig ein höheres ServiceTool-
-  Update-Manifest veröffentlichen, das auf einen Release im Repository
-  `ServiceTool` verweist.
-
-**Begründung:**
-
-- Bereits veröffentlichte Anwendungen kennen noch die frühere Manifest-URL.
-- Ein README-Verweis reicht für deren automatische Update-Prüfung nicht aus.
+Vor einer Änderung prüfen, welche Altversionen noch das Manifest im
+Repository Brautomat32 abfragen und ob die Weiterleitung bereits besteht.
+Ein README-Verweis allein erreicht die automatische Update-Prüfung nicht.

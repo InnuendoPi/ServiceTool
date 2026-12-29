@@ -1,4 +1,4 @@
-"""Recipe adapters and local draft storage. No device writes or SQLite migrations."""
+"""Recipe adapters and local draft storage. No device writes or changes to KBH2."""
 from config_store import load_config, write_config, LOCK as CONFIG_LOCK
 from recipe_filename import validate_local_recipe_filename, validate_recipe_name
 import base64
@@ -6,6 +6,7 @@ import copy
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import re
 import threading
@@ -19,6 +20,109 @@ import apsw
 MAX_JSON = 8 * 1024 * 1024
 MAX_STEPS = 30
 LOCK = threading.RLock()
+
+
+def validate_water_defaults(settings):
+    """Only reusable treatment options, never measurements or calculated doses."""
+    if not isinstance(settings, dict):
+        raise ValueError("Invalid water settings")
+    salts = {"gypsum", "chloride", "salt", "mgcl", "epsom"}
+    acids = {"lactic": 88, "hydrochloric": 15, "sulfuric": 10, "phosphoric": 85}
+    flags = salts | {"kettle_" + k for k in salts} | set(acids) | {
+        "soda", "chalk", "ro", "acidify", "expert"}
+    choices = {"timing": ("split", "mash"), "product": ("hydrate", "anhydrous", "solution"),
+               "mode": ("alk", "ph"), "spargeAcid": tuple(acids)}
+    ranges = {"limit": (0, 500), "endpoint": (5, 6.5), "share": (0.01, 100),
+              "concentration": (0.5, 40), **{k + "Pct": (0.5, v) for k, v in acids.items()}}
+    for key, value in settings.items():
+        if key in flags and isinstance(value, bool):
+            continue
+        if key in choices and value in choices[key]:
+            continue
+        if key == "second" and isinstance(value, str) and len(value) <= 256:
+            continue
+        if key == "spargePct":
+            ranges[key] = (0.5, acids.get(str(settings.get("spargeAcid", "lactic")), 0))
+        if key in ranges and type(value) in (float, int) and ranges[key][0] <= value <= ranges[key][1]:
+            continue
+        raise ValueError("Invalid water setting: " + key)
+
+
+# Accept older workspace fields without exporting them.
+READING_LIMITS = {
+    **{key: (0.01, 40) for key in ("firstP", "preP", "postP", "pitchP")},
+    **{key: (0.01, 10000) for key in ("preL", "postL", "pitchL")},
+    "preC": (0, 100), "postC": (0, 100), "minutes": (0.01, 1440)
+}
+BF_READINGS = {
+    "preL": "measuredBoilSize", "preP": "measuredPreBoilGravity",
+    "postL": "measuredKettleSize", "postP": "measuredPostBoilGravity"
+}
+
+
+def validate_readings(values):
+    if not isinstance(values, dict) or set(values) - READING_LIMITS.keys():
+        raise ValueError("Invalid measurements")
+    for key, value in values.items():
+        low, high = READING_LIMITS[key]
+        if type(value) not in (int, float) or not low <= value <= high:
+            raise ValueError("Invalid measurement: " + key)
+
+
+def brewfather_hot_litres(litres, temperature):
+    # Same density ratio as wortReadings. Legacy readings already refer to 20 °C.
+    def density(t):
+        return 1 - (t + 288.9414) * (t - 3.9863)**2 / (508929.2 * (t + 68.12963))
+
+    cold = litres * density(temperature) / density(20)
+    return round(cold / 0.96, 3)
+
+
+def brewfather_values(workspace):
+    values = workspace.get("readings", {})
+    validate_readings(values)
+    result = {}
+    for key, name in BF_READINGS.items():
+        if key in values:
+            n = values[key]
+            if key.endswith("P"):
+                result[name] = round(1 + n / (258.6 - 0.87955 * n), 5)
+            else:
+                result[name] = brewfather_hot_litres(n, values.get(key[:-1] + "C", 20))
+    for row in reversed(workspace.get("acid", {}).get("readings", [])):
+        if row["phase"] == "mash":
+            if not 0 <= row["initial"] <= 14:
+                raise ValueError("Invalid mash pH")
+            result["measuredMashPh"] = row["initial"]
+            break
+    return result
+
+
+def validate_acid_log(log):
+    """The active batch has one replaceable plan and one reading history."""
+    def numeric(v):
+        return type(v) in (float, int) and math.isfinite(v)
+
+    if not isinstance(log, dict) or set(log) - {"plan", "readings", "litres"}:
+        raise ValueError("Invalid acid log")
+    litres = log.get("litres")
+    if litres is not None and not (numeric(litres) and litres > 0):
+        raise ValueError("Invalid knockout volume")
+    plan = log.get("plan", {})
+    if not isinstance(plan, dict):
+        raise ValueError("Invalid water treatment")
+    for key, rows in (("readings", log.get("readings", [])), ("additions", plan.get("additions", []))):
+        if not isinstance(rows, list):
+            raise ValueError("Invalid acid log entries")
+        for row in rows:
+            if (not isinstance(row, dict) or row.get("acid") not in
+                    ("lactic", "hydrochloric", "phosphoric", "sulfuric")
+                    or not numeric(row.get("percent")) or not 0 < row["percent"] <= 100
+                    or not numeric(row.get("dose", 0)) or row.get("dose", 0) < 0):
+                raise ValueError("Invalid acid addition")
+            if key == "readings" and (row.get("phase") not in ("mash", "boil", "late")
+                    or not all(numeric(row.get(k)) for k in ("at", "initial", "target", "grain"))):
+                raise ValueError("Invalid pH reading")
 
 
 def number(value, default=0):
@@ -363,7 +467,52 @@ def kbh_database(path):
         raise
 
 
-def kbh_read(path, sud_id=None):
+WATER_IONS = ("ca", "mg", "na", "cl", "so4", "hco3")
+
+
+def water_profile(raw):
+    name = raw.get("name")
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80:
+        raise ValueError("Invalid water profile name")
+    result = {"name": name.strip()}
+    for key in WATER_IONS:
+        value = raw.get(key)
+        if type(value) not in (int, float) or not 0 <= value <= 5000:
+            raise ValueError(f"Invalid water value: {key}")
+        result[key] = value
+    return result
+
+
+def kbh_water(path, references=False):
+    if not path:
+        return []
+    db = kbh_database(path)
+    try:
+        cols = {row[1].lower() for row in db.execute("PRAGMA table_info(Wasser)")}
+        extra = "RestalkalitaetAdd" if "restalkalitaetadd" in cols else "0"
+        rows = db.execute("SELECT Name, Calcium, Magnesium, Natrium, Chlorid, Sulfat, "
+                          f"Hydrogencarbonat, {extra}, rowid FROM Wasser ORDER BY Name")
+        profiles = []
+        key = hashlib.sha256(str(Path(path).resolve()).encode()).hexdigest()
+        for name, *ions, adjustment, row_id in rows:
+            try:
+                profile = water_profile(dict(zip(("name", *WATER_IONS), (name, *ions))))
+            except ValueError:
+                if not references:
+                    raise
+                profile = {"name": name or "KBH2", "incomplete": True}
+            if references:
+                profile.update(source="KBH2", ref=f"{key}:{row_id}")
+            profile["adjustment"] = float(adjustment or 0)
+            if not math.isfinite(profile["adjustment"]):
+                raise ValueError("Invalid alkalinity adjustment")
+            profiles.append(profile)
+        return profiles
+    finally:
+        db.close()
+
+
+def kbh_read(path, sud_id=None, *, brewday=False):
     db = kbh_database(path)
     try:
         db.row_trace = lambda cursor, row: {col[0]: value for col, value in zip(cursor.get_description(), row)}
@@ -383,6 +532,11 @@ def kbh_read(path, sud_id=None):
         for table in ("Maischplan", "Hopfengaben", "WeitereZutatenGaben"):
             result[table] = [{k: r[k] for k in r.keys() if k not in ("ID", "SudID")}
                              for r in db.execute(f'SELECT * FROM "{table}" WHERE SudID=? ORDER BY ID', (int(sud_id),))]
+        if brewday:
+            available = {r["name"].lower() for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            for table in ("Malzschuettung", "Hefegaben"):
+                if table.lower() in available:
+                    result[table] = list(db.execute(f'SELECT * FROM "{table}" WHERE SudID=? ORDER BY ID', (row["ID"],)))
         result["Global"] = dict(db.execute("SELECT * FROM Global LIMIT 1").fetchone())
         return result
     finally:
@@ -395,12 +549,21 @@ class NoRecipeRedirect(request.HTTPRedirectHandler):
         return None
 
 
-def remote_json(url, headers=None):
+def remote_json(url, headers=None, patch=None):
     try:
-        with request.build_opener(NoRecipeRedirect()).open(request.Request(url, headers=headers or {}), timeout=25) as response:
+        req = request.Request(url, headers=headers or {})
+        if patch is not None:
+            req.method = "PATCH"
+            req.data = json.dumps(patch, allow_nan=False).encode()
+            req.add_header("Content-Type", "application/json")
+        with request.build_opener(NoRecipeRedirect()).open(req, timeout=25) as response:
             content = response.read(MAX_JSON + 1)
         if len(content) > MAX_JSON:
             raise ValueError("Remote recipe too large")
+        if patch is not None:
+            if content.strip() not in (b'Updated', b'"Updated"'):
+                raise ValueError("Brewfather update not confirmed")
+            return True
         return json.loads(content.decode("utf-8-sig"))
     except error.HTTPError as exc:
         if exc.code == 429:
@@ -410,7 +573,10 @@ def remote_json(url, headers=None):
         raise ValueError("Recipe API unavailable") from None
 
 
-def brewfather(settings, kind="recipes", item_id="", cursor=""):
+def brewfather(settings, kind="recipes", item_id="", cursor="", include="", *, patch=None):
+    if patch is not None and (kind != "batches" or not item_id or not patch
+                              or set(patch) - set(BF_READINGS.values()) - {"measuredMashPh"}):
+        raise ValueError("Invalid Brewfather update")
     if kind not in ("recipes", "batches"):
         raise ValueError("Invalid Brewfather source")
     if item_id and not re.fullmatch(r"[A-Za-z0-9_-]+", str(item_id)):
@@ -421,9 +587,12 @@ def brewfather(settings, kind="recipes", item_id="", cursor=""):
     auth = base64.b64encode(f"{user}:{key}".encode()).decode()
     suffix = "/" + parse.quote(str(item_id), safe="") if item_id else "?" + parse.urlencode(
         {"limit": 50, "complete": "false",
-         **({"include": "_created,_timestamp,_timestamp_ms,createdAt,updatedAt"} if kind == "recipes" else {}),
+         **({"include": include or "_created,_timestamp,_timestamp_ms,createdAt,updatedAt"}
+            if include or kind == "recipes" else {}),
          **({"start_after": cursor} if cursor else {})})
-    return remote_json("https://api.brewfather.app/v2/" + kind + suffix, {"Authorization": "Basic " + auth})
+    url = "https://api.brewfather.app/v2/" + kind + suffix
+    headers = {"Authorization": "Basic " + auth}
+    return remote_json(url, headers) if patch is None else remote_json(url, headers, patch=patch)
 
 
 def snapshot(config, profiles=None, remote=None, firmware=""):
@@ -469,6 +638,50 @@ def preserve_worker_resources(current, previous):
     return current
 
 
+def brewfather_water(cfg, kind, cursor="", item_id=""):
+    fields = ("calcium", "magnesium", "sodium", "chloride", "sulfate", "bicarbonate")
+    rows = [brewfather(cfg, kind, item_id)] if item_id else brewfather(
+        cfg, kind, cursor=cursor, include="water.source" if kind == "recipes" else "recipe.water.source")
+    profiles = []
+    for row in rows:
+        recipe = row if kind == "recipes" else row.get("recipe") or {}
+        source = (recipe.get("water") or {}).get("source")
+        if not source or not row.get("_id"):
+            continue
+        name = source.get("name") or recipe.get("name") or row["_id"]
+        raw = dict(name=name, **{k: source.get(f) for k, f in zip(WATER_IONS, fields)})
+        try:
+            item = water_profile(raw)
+        except ValueError:
+            item = {"name": name, "incomplete": True}
+        item.update(source="Brewfather", ref=json.dumps([kind, row["_id"], source.get("_id")]),
+                    origin=recipe.get("name") or row["_id"])
+        profiles.append(item)
+    return {"profiles": profiles, "next": rows[-1]["_id"] if len(rows) == 50 else ""}
+
+
+def recipe_origin(raw, database=""):
+    """Source identity is independent of the recipe revision and file name."""
+    if not isinstance(raw, dict) or not raw:
+        return {}
+    def digest(value):
+        return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False,
+                                         separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+    revision = digest(raw)
+    if "Rezeptquelle" in raw and "Maischform" in raw:
+        fields = [" ".join(str(raw.get(k) or "").casefold().split()) for k in ("Name", "Autor", "Datum")]
+        key = "mmum:" + (digest(fields) if all(fields) else revision)
+    elif "Sud" in raw:
+        row = raw["Sud"].get("ID")
+        key = ""
+        if database and row is not None:
+            key = "kbh:" + digest([os.path.normcase(str(Path(database).resolve())), str(row)])
+    else:
+        row = raw.get("_id") or raw.get("id")
+        key = ("batches:" if "recipe" in raw else "recipes:") + str(row) if row else ""
+    return {"id": key, "revision": revision}
+
+
 class DesignerStore:
     def __init__(self, root, config_path=None):
         self.root = Path(root)
@@ -485,6 +698,82 @@ class DesignerStore:
             temp = target.with_suffix(".tmp")
             temp.write_text(json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
             temp.replace(target)
+
+    def batch_plans(self, action, data, boundary, state):
+        """Resolve only local draft and inventory IDs. Never use client paths."""
+        opening = action == "brew-open"
+        if opening:
+            saved = self.brewday("brew-get", {})
+            if data.get("revision") != saved["revision"]:
+                raise ValueError("Sud geändert / Batch changed")
+            batch = saved["value"].get("batch", {})
+        else:
+            batch = data
+        raw = batch.get("recipe")
+        origin = batch.get("origin") or recipe_origin(raw)
+        # Legacy KBH2 designer imports omitted grain and yeast rows and the database path.
+        legacy = None
+        if isinstance(raw, dict) and "Sud" in raw:
+            legacy = {key: value for key, value in raw.items() if key not in ("Malzschuettung", "Hefegaben")}
+        selected = batch.get("planId")
+        links = [] if opening else self.brewday("brew-get", {})["value"].get("planLinks", [])
+        key = origin.get("id") or origin.get("revision")
+        linked = {link["id"] for link in links if link["origin"] == key}
+        rows = []
+
+        def add(plan, stamp, inv=None, path=None):
+            source = plan.get("source") or {}
+            ref = source.get("origin") or recipe_origin(source.get("original"))
+            same = bool(origin.get("id") and origin["id"] == ref.get("id"))
+            exact = bool(origin.get("revision") and origin["revision"] == ref.get("revision")
+                         and (same or not origin.get("id") or not ref.get("id")))
+            if legacy and not ref.get("id") and source.get("original") == legacy:
+                exact = True
+            ident = inv or plan["id"]
+            # Publishing removes the draft. Keep its ID as an alias on the published version.
+            pinned = bool(selected and selected in (ident, plan.get("id")))
+            manual = ident in linked or plan.get("id") in linked
+            if not pinned and (opening or not (same or exact or manual)):
+                return
+            if path:
+                if not path.is_file() or not path.resolve().is_relative_to(boundary):
+                    return
+                if state[str(path)]["sha256"] != hashlib.sha256(path.read_bytes()).hexdigest():
+                    return
+                stamp = stamp or path.stat().st_mtime
+                path = "/" + path.relative_to(boundary).as_posix()
+            rows.append(dict(id=ident, name=plan.get("name", ""), version=plan.get("version", 1),
+                             stamp=stamp, path=path, pinned=pinned, changed=same and not exact,
+                             linkIds=sorted(linked.intersection((ident, plan.get("id"))))))
+
+        for file in self.root.glob("draft-*.json"):
+            if opening and file.name != f"draft-{selected}.json":
+                continue
+            plan = self.read(file.name, {})
+            if plan.get("id") and file.name == f"draft-{plan['id']}.json":
+                add(plan, plan.get("created_at") or plan.get("updated_at") or file.stat().st_mtime)
+        for filename, entry in state.items():
+            path = Path(filename)
+            plan = entry.get("draft")
+            if not plan or not entry.get("sha256") or not path.is_relative_to(boundary):
+                continue
+            if opening and selected not in (entry["id"], plan.get("id")):
+                continue
+            add(plan, entry.get("published"), entry["id"], path)
+        rows.sort(key=lambda r: (r["stamp"], r["version"], r["id"]), reverse=True)
+        if not opening:
+            return {"origin": origin, "plans": rows}
+        row = next((r for r in rows if r["pinned"]), None)
+        if row:
+            if row["path"]:
+                return self.inventory("inventory-load", {"path": row["path"]}, boundary, inventory_root=boundary)
+            return self.handle("load", {"id": row["id"]})
+        if not selected or not batch.get("convert") or not raw or not re.fullmatch("[a-f0-9]{32}", selected):
+            raise ValueError("Maischeplan nicht verfügbar / Mash plan unavailable")
+        plan = import_recipe(raw, data.get("options"))
+        plan["source"]["origin"] = origin
+        plan["id"] = selected
+        return plan
 
     def inventory(self, action, data, root, *, inventory_root=None):
         root = Path(root).resolve()
@@ -516,6 +805,8 @@ class DesignerStore:
                 if old.get("sha256") != hashlib.sha256(content).hexdigest():
                     old = {"id": uuid.uuid4().hex, "draft": import_recipe(content)}
                 return old
+            if action in ("brew-plans", "brew-open"):
+                return self.batch_plans(action, data, boundary, state)
             if action == "inventory-load":
                 path = target(data["path"])
                 entry = record(path)
@@ -569,7 +860,7 @@ class DesignerStore:
                 plan["misc"][0]["File"] = "/Rezepte/" + base.name
                 content = json.dumps(plan, ensure_ascii=False, indent=2).encode("utf-8")
                 writes[base] = content
-                entry = {"id": uuid.uuid4().hex, "draft": value}
+                entry = {"id": uuid.uuid4().hex, "draft": value, "published": time.time()}
                 state[str(base)] = entry
                 group = value.get("group_id", value["id"])
                 for item in self.handle("list", {}):
@@ -651,14 +942,226 @@ class DesignerStore:
                 write_config(self.config_path, config)
             return {k: v for k, v in cfg.items() if k != "brewfather_key" and not k.startswith("_")} | {"key_saved": bool(cfg.get("brewfather_key"))}
 
+    def brewday(self, action, data):
+        """One local workspace. Optimistic revision check across browser tabs."""
+        with LOCK:
+            self.root.mkdir(parents=True, exist_ok=True)
+            db = apsw.Connection(str(self.root / "brewday.sqlite"))
+            db.set_busy_timeout(3000)
+            try:
+                with db:
+                    db.execute("CREATE TABLE IF NOT EXISTS workspace (id INTEGER PRIMARY KEY CHECK(id=1), "
+                               "revision INTEGER NOT NULL, payload TEXT NOT NULL)")
+                    db.execute("INSERT OR IGNORE INTO workspace VALUES (1,0,'{}')")
+                    db.execute("CREATE TABLE IF NOT EXISTS paused_batches "
+                               "(id INTEGER PRIMARY KEY, name TEXT NOT NULL, payload TEXT NOT NULL)")
+                    if action == "brew-save":
+                        value = data.get("value")
+                        switch = data.get("switchBatch")
+                        if switch is not None:
+                            revision, payload = db.execute("SELECT revision,payload FROM workspace WHERE id=1").fetchone()
+                            if revision != data.get("revision"):
+                                raise ValueError("Brew day changed")
+                            value = json.loads(payload)
+                            local = ("batch", "acid", "stock", "readings")
+                            name = value.get("batch", {}).get("name")
+                            if switch == "deselect" and name:
+                                for key in local:
+                                    value.pop(key, None)
+                            elif type(switch) is int and not name:
+                                row = db.execute("SELECT payload FROM paused_batches WHERE id=?", (switch,)).fetchone()
+                                if not row:
+                                    raise ValueError("Unknown batch")
+                                for k in local:
+                                    value.pop(k, None)
+                                value.update(json.loads(row[0]))
+                                db.execute("DELETE FROM paused_batches WHERE id=?", (switch,))
+                            else:
+                                raise ValueError("Invalid batch selection")
+                        if not isinstance(value, dict) or set(value) - {"batch", "targets", "yeasts", "stock", "acid", "waterDefaults", "planLinks", "readings", "waterLinks"}:
+                            raise ValueError("Invalid brew day settings")
+                        for key, part in value.items():
+                            if key == "acid":
+                                validate_acid_log(part)
+                            elif key == "readings":
+                                validate_readings(part)
+                            elif key == "planLinks":
+                                if not isinstance(part, list) or not all(
+                                        isinstance(link, dict) and isinstance(link.get("origin"), str)
+                                        and 0 < len(link["origin"]) <= 512 and isinstance(link.get("id"), str)
+                                        and re.fullmatch("[a-f0-9]{32}", link["id"]) for link in part):
+                                    raise ValueError("Invalid mash plan links")
+                            elif key == "waterLinks":
+                                if not isinstance(part, list) or not all(
+                                        isinstance(row, dict) and set(row) == {"style", "key"}
+                                        and all(isinstance(v, str) and v.strip() for v in row.values())
+                                        for row in part) or len({row["style"] for row in part}) != len(part):
+                                    raise ValueError("Invalid water profile links")
+                            elif key == "waterDefaults":
+                                validate_water_defaults(part)
+                            elif key in ("batch", "stock"):
+                                if not isinstance(part, dict):
+                                    raise ValueError("Invalid batch")
+                            elif not isinstance(part, list) or not all(isinstance(row, dict) for row in part):
+                                raise ValueError("Invalid catalog")
+                        payload = json.dumps(value, ensure_ascii=False, allow_nan=False)
+                        metadata = value
+                        if "recipe" in value.get("batch", {}):
+                            batch = dict(value["batch"])
+                            raw = batch.pop("recipe")
+                            if raw is not None and not isinstance(raw, dict):
+                                raise ValueError("Invalid batch recipe")
+                            metadata = dict(value, batch=batch)
+                        if (len(payload.encode("utf-8")) > MAX_JSON
+                                or len(json.dumps(metadata, ensure_ascii=False).encode("utf-8")) > 512000):
+                            raise ValueError("Brew day data too large")
+                        db.execute("UPDATE workspace SET revision=revision+1, payload=? WHERE id=1 AND revision=?",
+                                   (payload, data.get("revision")))
+                        if not db.changes():
+                            raise ValueError("Brew day changed")
+                    revision, payload = db.execute("SELECT revision,payload FROM workspace WHERE id=1").fetchone()
+                    result = {"revision": revision, "value": json.loads(payload)}
+                    paused = [{"id": i, "name": name} for i, name in db.execute(
+                        "SELECT id,name FROM paused_batches ORDER BY id DESC")]
+                    if paused:
+                        result["paused"] = paused
+                    return result
+            finally:
+                db.close()
+
+    def water(self, action, data):
+        with LOCK:
+            self.root.mkdir(parents=True, exist_ok=True)
+            db = apsw.Connection(str(self.root / "water.sqlite"))
+            db.set_busy_timeout(3000)
+            try:
+                with db:
+                    db.execute("""CREATE TABLE IF NOT EXISTS profiles (
+                        id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL, ca REAL, mg REAL,
+                        na REAL, cl REAL, so4 REAL, hco3 REAL, adjustment REAL,
+                        source TEXT, ref TEXT, updated INTEGER, preferred INTEGER)""")
+                    if not db.pragma("user_version"):
+                        for raw in self.read("water.json", {}).values():
+                            self.save_water(db, raw)
+                        db.pragma("user_version", 1)
+                    if action == "water-save":
+                        self.save_water(db, data["profile"])
+                    elif action == "water-delete":
+                        db.execute("DELETE FROM profiles WHERE id=? AND updated=?", (data["id"], data["updated"]))
+                        if not db.changes():
+                            raise ValueError("Water profile changed")
+                    elif action == "water-default":
+                        db.execute("UPDATE profiles SET preferred=(id=?)", (data["id"],))
+                        if not db.execute("SELECT 1 FROM profiles WHERE preferred").fetchone():
+                            raise ValueError("Water profile missing")
+                    db.row_trace = lambda cursor, row: dict(zip((c[0] for c in cursor.get_description()), row))
+                    return list(db.execute("SELECT * FROM profiles ORDER BY preferred DESC, name COLLATE NOCASE"))
+            finally:
+                db.close()
+
+    @staticmethod
+    def save_water(db, raw):
+        p = water_profile(raw)
+        source = raw.get("source", "local")
+        ref = raw.get("ref", "")
+        adjustment = raw.get("adjustment", 0)
+        if (source not in ("local", "KBH2", "Brewfather") or not isinstance(ref, str)
+                or len(ref) > 512 or bool(ref) != (source != "local")
+                or type(adjustment) not in (int, float) or not math.isfinite(adjustment)):
+            raise ValueError("Invalid water profile")
+        args = (p["name"], *(p[k] for k in WATER_IONS), adjustment, source, ref, int(time.time()*1000))
+        try:
+            if raw.get("id"):
+                db.execute("""UPDATE profiles SET name=?, ca=?, mg=?, na=?, cl=?, so4=?, hco3=?,
+                           adjustment=?, source=?, ref=?, updated=max(?,updated+1)
+                           WHERE id=? AND updated=?""", (*args, raw["id"], raw["updated"]))
+                if not db.changes():
+                    raise ValueError("Water profile changed")
+            else:
+                db.execute("""INSERT INTO profiles VALUES (?,?,?,?,?,?,?,?,?,?,?,?,
+                           NOT EXISTS(SELECT 1 FROM profiles))""", (uuid.uuid4().hex, *args))
+        except apsw.ConstraintError:
+            raise ValueError("Water profile name already exists") from None
+
+    def brew_transfer(self, action, data):
+        saved = self.brewday("brew-get", {})
+        value = saved["value"]
+        batch = value.get("batch", {})
+        ref, raw = batch.get("ref") or {}, batch.get("recipe") or {}
+        uid = data.get("id")
+        if (saved["revision"] != data.get("revision") or not isinstance(uid, str) or not uid
+                or ref.get("kind") != "batches" or ref.get("id") != uid
+                or raw.get("_id", raw.get("id")) != uid):
+            raise ValueError("Brewfather batch or measurements changed")
+        local = brewfather_values(value)
+        cfg = load_config(self.config_path, self.root / "settings.json")["recipe_sources"]
+
+        def compare():
+            remote = brewfather(cfg, "batches", uid)
+            if not isinstance(remote, dict) or remote.get("_id", remote.get("id")) != uid:
+                raise ValueError("Unexpected Brewfather batch")
+            return {key: [remote.get(key), new] for key, new in local.items()
+                    if remote.get(key) != new}
+
+        changes = compare()
+        if action == "brew-compare":
+            return {"changes": changes}
+        if (not changes or data.get("confirm") != changes
+                or self.brewday("brew-get", {})["revision"] != saved["revision"]):
+            raise ValueError("Measurements changed. Compare again.")
+        brewfather(cfg, "batches", uid, patch={key: pair[1] for key, pair in changes.items()})
+        if compare():
+            raise ValueError("Brewfather verification failed. Compare again.")
+        return {"updated": len(changes)}
+
     def handle(self, action, data):
+        if action in ("brew-compare", "brew-transfer"):
+            return self.brew_transfer(action, data)
+        if action in ("brew-get", "brew-save"):
+            return self.brewday(action, data)
+        if action == "brew-source":
+            cfg = load_config(self.config_path, self.root / "settings.json")["recipe_sources"]
+            if data["kind"] == "KBH2":
+                raw = kbh_read(cfg.get("kbh_path", ""), data["id"], brewday=True)
+            elif data["kind"] in ("recipes", "batches") and data.get("id"):
+                raw = brewfather(cfg, data["kind"], item_id=data["id"])
+            else:
+                raise ValueError("Unknown brew day source")
+            if data.get("withOrigin"):
+                return {"raw": raw, "origin": recipe_origin(raw, cfg.get("kbh_path"))}
+            return raw
+        if action == "kbh-water":
+            config = load_config(self.config_path, self.root / "settings.json")
+            return kbh_water(config["recipe_sources"].get("kbh_path"))
+        if action in ("water-list", "water-save", "water-delete", "water-default"):
+            return self.water(action, data)
+        if action == "water-import":
+            cfg = load_config(self.config_path, self.root / "settings.json")["recipe_sources"]
+            ref = data.get("ref")
+            if data["source"] == "KBH2":
+                rows = kbh_water(cfg.get("kbh_path"), references=True)
+                if ref:
+                    rows = [p for p in rows if p["ref"] == ref]
+                return {"profiles": rows, "next": ""}
+            if data["source"] != "Brewfather":
+                raise ValueError("Invalid water source")
+            if ref:
+                kind, item_id, _ = json.loads(ref)
+                result = brewfather_water(cfg, kind, item_id=item_id)
+                result["profiles"] = [p for p in result["profiles"] if p["ref"] == ref]
+                return result
+            return brewfather_water(cfg, data["kind"], data.get("cursor", ""))
         if action == "settings":
             return self.settings(data.get("settings"))
         if action == "reveal-key":
             cfg = load_config(self.config_path, self.root / "settings.json")["recipe_sources"]
             return {"brewfather_key": cfg.get("brewfather_key", "")}
         if action == "import":
-            return import_recipe(data["recipe"], data.get("options"))
+            plan = import_recipe(data["recipe"], data.get("options"))
+            source = plan.get("source") or {}
+            if source.get("type") in ("MMuM", "Brewfather"):
+                source.setdefault("origin", recipe_origin(source.get("original")))
+            return plan
         if action == "export":
             return export_plan(data["draft"])
         if action in ("dock-load", "dock-save"):
@@ -726,10 +1229,17 @@ class DesignerStore:
         if action == "kbh-list":
             return kbh_read(cfg.get("kbh_path", ""))
         if action == "kbh-import":
-            return import_recipe(kbh_read(cfg.get("kbh_path", ""), data["id"]), data.get("options"))
+            raw = kbh_read(cfg.get("kbh_path", ""), data["id"], brewday=True)
+            plan = import_recipe(raw, data.get("options"))
+            plan["source"]["origin"] = recipe_origin(raw, cfg["kbh_path"])
+            return plan
         if action in ("bf-list", "bf-import"):
             value = brewfather(cfg, data.get("kind", "recipes"), data.get("id", ""), data.get("cursor", ""))
-            return import_recipe(value, data.get("options")) if action == "bf-import" else value
+            if action == "bf-list":
+                return value
+            plan = import_recipe(value, data.get("options"))
+            plan["source"]["origin"] = recipe_origin(value)
+            return plan
         if action in ("snapshot-save", "snapshot-load"):
             profile = str(data.get("profile", "primary"))
             with LOCK:

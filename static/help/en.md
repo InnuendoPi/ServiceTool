@@ -28,34 +28,107 @@ Brautomat connected while the assistant runs.
 A configuration backup covers the settings and data that Brautomat exposes
 through its API. A full flash image covers additional areas of flash memory.
 
-In **Settings**, clear **Show assistants on launch** to start in Device.
+In **Settings**, clear **Show assistants on launch** to skip the assistants.
 
 ### Find a task
 
-- **Device:** connection and WiFi.
-- **Firmware:** firmware installation, web files and device web language.
-- **Data:** Recipe Planner, Explorer, backup and restore.
-- **Service:** Serial Monitor, Telegraf, Maintenance, Migration and the optional
-  Test Runner.
-- **Three-dot menu:** Settings, Check for updates and Help.
+- **Brautomat** includes the device connection, firmware, backups, Explorer
+  and Service. Maintenance and Migration are under Firmware.
+- **Brew day** includes My batch, Mash planner, Water treatment,
+  Batch monitoring and the other brewing calculators.
+- **Settings** at the bottom of the sidebar includes **Edit quick access**.
+  When the sidebar is collapsed, the bookmark opens your shortcuts.
 
-Help opens the chapter for the current area. Search includes chapter text as
-well as titles.
+Help searches both chapter titles and text. This chapter covers the brew
+day workflow. The [Mash planner](#mash-planner) has its own chapter.
 
 ### Read the header
 
-Select the active device on the left. Its serial port, URL and detected firmware
-version follow, separated by dots. The connection and process status is on the
-right. Check this row before running a device action.
+Connection status, help and the profile selector (when enabled) are in the
+top right. Check your target before transferring data.
 
-The three-dot menu provides **Settings**, **Check for updates** and **Help**.
 Use the previous and next buttons at the bottom of help to change chapters. On
 narrow windows the chapter navigation appears above the article.
 
-**Firmware** updates the Brautomat. **Check for updates** in the menu checks the
+**Firmware** updates the Brautomat. **Check for updates** in Settings checks the
 ServiceTool installation on your computer.
 
-Continue with [Devices & WiFi](#devices--wifi).
+### Brew day with or without an active batch
+
+You can use **Water treatment** and **Batch monitoring** directly. Without
+an active batch, your entries last until you reload or switch batches.
+To share recipe data between tools, start in **My batch**.
+
+1. Choose a source. Enter a batch manually, load it from KBH2, an MMuM
+   JSON file or Brewfather, or start with a plan from **Inventory** or
+   **Drafts**. Brewfather offers both recipes and batches. Select the
+   corresponding batch if you want to send measurements back later.
+2. Check mash and sparge water volumes, grist weight and planned knockout
+   volume. Fill in any missing values, especially when starting from a
+   mash plan.
+3. Check the **Mash plan** selection. The most recent matching plan is
+   selected unless you have already chosen one. You can link another
+   plan, choose **Create from recipe** when a recipe is available, or
+   continue with **No mash plan**.
+4. Select **Use batch**. Check the active batch beside the heading. To
+   change read-only recipe values, edit them in **My batch** and apply
+   the changes there.
+
+**New batch** opens a blank form. **Discard** cancels your edits.
+After confirmation, **Deselect batch** removes the active batch's
+measurements, treatment, pH history and yeast stock without creating
+a new backup.
+
+### Water treatment
+
+1. Select your **Source water**. Under **Edit water profiles**, enter a
+   water analysis or load a profile from KBH2 or Brewfather. Check the
+   values and save them. The calculator uses the local copy. Select
+   **Refresh** to retrieve the source data again.
+2. Check the **Target water profile**. Choose it independently of the
+   beer style or adjust it under **Custom ranges**.
+3. Under **Configure water treatment**, select the available salts,
+   mash water acid and optional sparge acidification. Check the
+   concentrations against your products.
+4. Select **Calculate**. The table lists additions by stage. Drag the
+   blue diamonds in the chart to adjust the recommendation. Related
+   values and additions change together. Calculating again starts from
+   the source water.
+5. **Apply treatment** includes mash water and sparge additions in the
+   acid balance. **Reset to source water** removes the applied treatment
+   and keeps recorded pH corrections.
+
+Estimating mash pH requires sufficient malt data. **Mash (plan)** shows
+a proposed addition. It counts only once you confirm it in Batch monitoring.
+The mg/L figures use the planned knockout volume. The taste threshold of
+about 400 mg/L applies only to lactic acid.
+
+### Batch monitoring
+
+1. Under **pH correction**, select the process first. Check the target pH,
+   acid and concentration. Enter the measured pH. Confirm an addition only
+   after making it. Record the next reading in the same process to see
+   the effect in the history. Use the row icons to edit or delete entries.
+2. For **Pre-boil** and **Post-boil**, enter the observed volume, actual
+   wort temperature and temperature-corrected extract in °P. Replace
+   the defaults of 50 °C and 75 °C with your readings. ServiceTool
+   converts the volume to its equivalent at 20 °C.
+3. For brewhouse yield, use volume and extract measured together at
+   the end of the boil before removing hot trub. Evaporation requires
+   readings taken before adding water or ice.
+4. Select the desired function under **Dilute & chill**. Check the
+   current wort volume, gravity and temperatures shown for that calculation.
+
+For KBH2, copy the displayed values manually. ServiceTool opens the KBH2
+database read-only. For a linked Brewfather batch, review the readings
+under **Brewfather · Compare**. Sending changes requires confirmation
+and the `batches.write` permission.
+
+### Brewing calculators
+
+Choose a calculator from the groups on the left. Inputs and results appear
+on the right. Open **Sources → Calculation** for the method and references.
+In Water treatment and Batch monitoring, select **?** for calculation notes.
 
 ## Devices & WiFi
 
@@ -77,7 +150,7 @@ connections, select **Enable device profiles** in **Settings**.
 
 ### Configure WiFi
 
-1. Select the device and its serial port under **Device**.
+1. Select the device and its serial port under **Device & connection**.
 2. Click the scan arrow in the WiFi area and wait for completion.
 3. Select a network or enter its SSID. Enter the password. Use the eye beside
    the field to show or hide it.
@@ -115,9 +188,10 @@ uses the saved port again.
 ### Select a package
 
 1. Open **Firmware** and check the active device and its reported version.
-2. Choose the target: **1.66 Release**, **1.66 Development** or
-   **1.70 IDF5 Beta**, **IDF6 Release** and **IDF6 Development**.
-   Development packages are development versions.
+2. Choose **Latest Release ESP-IDF6** or **Latest Development ESP-IDF6**.
+   For the legacy layout, choose **EOL Release ESP-IDF5 V 1.66** or
+   **EOL Development ESP-IDF5 V 1.66**.
+   Check that the storage layout matches the device before installing.
 3. For **Special Version**, choose an offered version. Check the version shown
    when several entries refer to the same release or revision. Use
    **Open directory** to select a local package folder.
@@ -132,7 +206,7 @@ this address yourself.
 ### Install via USB
 
 1. Finish any mash or fermentation processes. Select the correct port
-   under **Device** and run the connection check.
+   under **Device & connection** and run the connection check.
 2. Select the target package and baud rate under **Firmware**.
    **Flash erase** and **Overwrite file system (LittleFS)** start off.
    Erasing removes settings and files. The LittleFS option writes the
@@ -191,19 +265,17 @@ connection and error message.
 Choose a package source matching the installed firmware generation here too.
 The language of ServiceTool itself is changed under **Settings**.
 
-## Recipe Planner
+## Mash planner
 
-The screenshots show an example plan. Click an image to open it at full
-size in a new tab.
+If you linked a plan in **My batch**, check the selected version when you
+open it. You can also start directly in the mash planner.
 
 ### Edit a plan
 
-Open **Data → Recipe Planner**. Sources and building blocks are on the left, the
-executable plan is in the centre, and selected-step properties are on the
-right, above the **Dock**. Hover over an icon button to see its function.
-Blue marks new, open and save actions; green marks moving to the inventory.
-Properties, review and comparison also use blue. Disabled buttons are
-light grey; deletion is red.
+Open **Brew day → Mash planner**. Sources and building blocks are on
+the left, the executable plan is in the centre and the selected step's
+properties are on the right, above the **Dock**. Hover over an icon to
+see its function.
 
 1. Load a source or choose **New plan**.
 2. Enter a name.
@@ -224,10 +296,6 @@ within the current session.
 selected. **Delete** removes selected table rows. Inside an input field,
 the keyboard continues to edit its contents. Close dialogs with the **X at
 the top right**. Switching plans prompts you if there are unsaved plan changes.
-
-![Recipe Planner: overview](img/planner-overview-en.png)
-
-Quick start, plan table, properties and Dock at a glance.
 
 ### Create a plan manually
 
@@ -265,8 +333,7 @@ Selection is limited to either the plan or the Dock at a time.
 - **kleinerBrauhelfer2:** recipes from the configured SQLite database, accessed
   read-only.
 - **File import:** opens the file picker directly. Supported JSON exports
-  include
-  Brautomat, MaischeMalzundMehr, Brewfather, kleinerBrauhelfer2 and ServiceTool
+  include Brautomat, MaischeMalzundMehr, Brewfather, kleinerBrauhelfer2 and ServiceTool
   drafts. The format is detected automatically. Other JSON files, such as
   configurations, are not recipe files.
 - **Device plans:** JSON plans in `/Rezepte` on the active device. This source
@@ -455,8 +522,6 @@ step to the end of the current plan on the left. The red X in the toolbar
 (**Close comparison**) returns to editing.
 You can then drag it to the required position.
 
-![Compare two plans](img/planner-comparison-en.png)
-
 Changed steps are highlighted.
 
 ### Configuration snapshots and review
@@ -476,10 +541,6 @@ it is initially unchecked. The summary shows step counts, manual transitions
 and durations. Times exclude heating, cooling and manual waiting/lautering.
 For decoction, the time before the first boil step is not the full mash time.
 
-![Plan review and timing](img/planner-review-en.png)
-
-Findings and durations help you check the plan.
-
 ### Open and transfer mash plans
 
 Open local files using the entries under **Sources**.
@@ -488,15 +549,15 @@ to `/Rezepte` on the active device, replacing a file of the same name.
 Multidevice plans are transferred to the master. This does not start the mash
 process. Alternatively, use the **Explorer**.
 
-## Data
+## Explorer and backups
 
 ### Explorer
 
 Under **Inventory → Drafts**, directly below **Mash plans**, you can
 browse saved drafts and their versions. Click a version to open it in the
-Recipe Planner. Sorting and deletion work as in the planner.
+Mash planner. Sorting and deletion work as in the planner.
 
-Open **Data → Explorer**. Select the active device or local inventory on the
+Open **Brautomat → Explorer**. Select the active device or local inventory on the
 left. Shortcuts lead to plans, profiles, configuration and logs. **All files**
 shows the selected storage location. The path bar shows the current folder;
 an active filter is displayed alongside it.
@@ -509,8 +570,8 @@ button toggles the preview. Hover or focus a command button for its tooltip.
 - **Download file** saves it to your PC. **Upload file** opens the PC file
   picker. Mash plans, fermentation plans, profiles and configurations must
   match the Brautomat file format before upload. For a Brewfather export,
-  open **Recipe Planner → File Import** first. Adopt the recipe as a mash plan,
-  then edit and review it there. Transfer it from Recipe Planner or save it
+  open **Mash planner → File Import** first. Adopt the recipe as a mash plan,
+  then edit and review it there. Transfer it from Mash planner or save it
   in the inventory. An unchanged Brewfather export cannot be transferred
   directly as a mash plan. Transfers from the inventory also check the format.
 - **Save to local inventory** or **Transfer to device** asks for the destination
@@ -530,7 +591,7 @@ name you enter.
 
 The **Logs** shortcut shows `webUpdateLog.txt` and `autotune_log.txt`.
 Binary files and files larger than 4 MiB can be downloaded, but not edited.
-Select the inventory directory under **Menu → Settings → Local inventory**.
+Select the inventory directory under **Settings → Local inventory**.
 Without a saved selection, the application directory is used.
 
 #### Navigation and quick access
@@ -538,12 +599,12 @@ Without a saved selection, the application directory is used.
 Expand or collapse the device, **Inventory** and **Quick access** sections
 using their headings. Their state is retained when refreshing.
 **..** goes up one folder and is hidden at the root. The path bar also opens
-parent folders directly. In Recipe Planner, navigation stops at `Rezepte`.
+parent folders directly. In Mash planner, navigation stops at `Rezepte`.
 
 The **plus** beside Quick access adds an existing local folder. Removing a
 shortcut does not delete its files. Create new folders using the folder icon
 in the toolbar. Inventory remains available without a connected device.
-If device access fails, check its address and connection under **Device**,
+If access fails, check the address under **Device & connection**,
 then use **Refresh** to retry.
 
 #### Inventory folders and versions
@@ -574,7 +635,7 @@ Transferring a plan does not start the mash process.
 
 ### Back up and restore configuration
 
-1. Open **Data → Backup & restore**.
+1. Open **Brautomat → Backup & restore**.
 2. Create a configuration backup. It is saved locally and appears in the list.
 3. To restore, select the appropriate backup or an external JSON file.
 4. Check the active device and selected backup before restoring.
@@ -594,9 +655,9 @@ firmware image is not a complete backup of settings and the filesystem.
 
 ## Service
 
-### Serial Monitor
+### Serial monitor
 
-1. Open **Service → Serial Monitor**.
+1. Open **Service → Serial monitor**.
 2. Check the port and baud rate, then start the monitor.
 3. Use the output for diagnosis and copy relevant error messages.
 
@@ -620,7 +681,7 @@ Telegraf session can prevent switching device profiles.
 
 ### Maintenance
 
-Use **Service → Maintenance** to enter or leave maintenance mode. Read warnings
+Use **Firmware → Maintenance** to enter or leave maintenance mode. Read warnings
 about active processes or a blocked main firmware.
 
 If a repair is offered, read its reason and follow the provided workflow. See
@@ -628,10 +689,10 @@ If a repair is offered, read its reason and follow the provided workflow. See
 
 ### Repair blocked main firmware
 
-1. Read the reason under **Service → Maintenance**. Repair is offered for an
+1. Read the reason under **Firmware → Maintenance**. Repair is offered for an
    incomplete main firmware write.
 2. Select the intended package source and version under **Firmware**.
-3. Return to **Service → Maintenance** and click **Repair main firmware**.
+3. Return to **Firmware → Maintenance** and click **Repair main firmware**.
 4. Review the package named in the confirmation, then confirm and wait for
    verification and the result.
 
@@ -646,7 +707,7 @@ Normal maintenance does not require it.
 ## Migration
 
 Use **Assistants → Migrate firmware** for supported layout changes. The
-assistant chooses the matching published target. Use **Service → Migration**
+assistant chooses the matching published target. Use **Firmware → Migration**
 to select a package manually or resume an interrupted migration.
 
 ### Requirements
@@ -661,7 +722,7 @@ Supported devices use ESP32 with 4 MiB flash.
    URL is reachable.
 2. Open **Assistants → Migrate firmware** and run the device check.
 3. Check the target version. To choose a package yourself, open
-   **Service → Migration** and verify the serial port under **Device**.
+   **Firmware → Migration** and verify the serial port under **Device & connection**.
 4. Start migration. Keep power and USB connected until completion.
 5. Read the final result; starting an operation does not mean it succeeded.
 
@@ -690,7 +751,7 @@ replace the firmware.
 
 ## Settings
 
-Open **Three-dot menu → Settings**.
+Open **Settings**.
 
 ### Saved settings and credentials
 
@@ -729,7 +790,7 @@ diagnosis.
 2. Select its serial port and enter its unique device URL. You can also give
    the profile a custom name.
 3. Save the profile. The interface reloads with that device selected.
-4. Configure WiFi under **Device** if needed.
+4. Configure WiFi under **Device & connection** if needed.
 
 Both port and URL are required. The URL need not be reachable yet. The first
 device defaults to `http://brautomat`; existing settings are preserved. Further
@@ -747,7 +808,7 @@ Removing a profile does not delete data on the Brautomat.
 
 ### Update ServiceTool
 
-Choose **Three-dot menu → Check for updates**. Offered updates are downloaded as
+Choose **Settings → Check for updates**. Offered updates are downloaded as
 ZIP files and their checksums verified. The update dialog indicates whether
 automatic installation is supported. If supported, ServiceTool asks for
 confirmation before closing, updating and restarting. Otherwise it provides the
@@ -757,8 +818,9 @@ package for manual installation.
 
 ### No serial port found
 
-Check USB and power, then refresh the port list under **Device**. With multiple
-profiles, check the saved port under **Settings → Devices**. Another connected
+Check USB and power, then refresh the port list under **Device & connection**.
+With multiple profiles, check the saved port under **Settings → Devices**.
+Another connected
 device is not selected automatically.
 
 ### Serial connection only
@@ -780,7 +842,7 @@ confirmed idle state may remain unavailable.
 
 ### Main firmware does not boot
 
-If the ServiceApp is reachable, read the boot-blocker message under **Service →
+If the ServiceApp is reachable, read the boot-blocker message under **Firmware →
 Maintenance**. If **Repair main firmware** is offered, select a suitable
 firmware source and follow that workflow. WiFi access is required for the
 transfer.

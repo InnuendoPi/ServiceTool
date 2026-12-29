@@ -6,10 +6,16 @@ let profileEditorId = "";
 let profileChangePending = false;
 const workspaceGroups = {
   start: [["start", "Assistenten", "Assistants", "start"]],
-  device: [["connection", "Gerät", "Device", "firmware"]],
-  firmware: [["install", "Firmware", "Firmware", "firmware"]],
-  data: [["designer", "Rezept Planer", "Recipe Planner", "designer"], ["management", "Explorer", "Explorer", "management"], ["backup", "Sichern & Wiederherstellen", "Backup & restore", "backup"]],
-  service: [["logging", "Serial Monitor", "Serial monitor", "logging"], ["telegraf", "Telegraf", "Telegraf", "telegraf"], ["maintenance", "Wartung", "Maintenance", "firmware"], ["migration", "Migration", "Migration", "migration"], ["testrunner", "Test Runner", "Test runner", "testrunner"]]
+  device: [["connection", "Gerät & Verbindung", "Device & connection", "firmware"]],
+  firmware: [["install", "Installation & Update", "Install & update", "firmware"],
+    ["maintenance", "Wartung", "Maintenance", "firmware"], ["migration", "Migration", "Migration", "migration"]],
+  tools: [["tools","Braurechner","Brewing calculators","tools"]],
+  data: [["designer", "Maischeplaner", "Mash planner", "designer"], ["management", "Explorer", "Explorer", "management"], ["backup", "Sichern & Wiederherstellen", "Backup & restore", "backup"]],
+  brewday: [["batch", "Mein Sud", "My batch", "brewday"], ["yeast", "Hefebedarf", "Yeast calculator", "brewday"],
+    ["ph", "Sud Kontrolle", "Batch monitoring", "brewday"],
+    ["water", "Brauwasser Aufbereitung", "Water treatment", "brewday"], ["earl", "Earls Kochmaischverfahren", "Earl’s decoction", "brewday"],
+    ...(typeof BrewDay === "undefined" ? [] : BrewDay.entries)],
+  service: [["logging", "Serial Monitor", "Serial monitor", "logging"], ["telegraf", "Telegraf", "Telegraf", "telegraf"], ["testrunner", "Test Runner", "Test runner", "testrunner"]]
 };
 function workspaceText(de, en) { return currentLang === "de" ? de : en; }
 function workspaceProfiles() {
@@ -70,7 +76,7 @@ function translateWorkspace() {
     workspaceDevicesTitle:["Geräte", "Devices"],
     settingsInventoryLabel:["Lokales Inventar", "Local inventory"],
     enableProfilesLabel:["Geräteprofile aktivieren", "Enable device profiles"],
-    workspaceSettingsButton:["Einstellungen", "Settings"], profilePortLabel:["COM-Port", "Serial port"],
+    editShortcuts:["Schnellzugriff bearbeiten","Edit quick access"], profilePortLabel:["COM-Port", "Serial port"],
     profileNameLabel:["Profilname (optional)", "Profile name (optional)"],
     profileUrlLabel:["Geräte-URL", "Device URL"], profileSave:["Speichern", "Save"], profileCancel:["Abbrechen", "Cancel"],
     profileRemove:["Gerät entfernen", "Remove device"], profileHelp:["COM-Port und URL sind Pflicht. Die URL muss noch nicht erreichbar sein.", "Serial port and URL are required. The URL does not have to be reachable yet."]
@@ -79,72 +85,300 @@ function translateWorkspace() {
   const inventoryPick = document.getElementById("settingsInventoryPick");
   inventoryPick.title = workspaceText("Inventarverzeichnis auswählen", "Choose inventory directory");
   inventoryPick.setAttribute("aria-label", inventoryPick.title);
-  const menuToggle = document.getElementById("workspaceMenuToggle");
+  const settings=document.getElementById("workspaceSettingsButton");
+  const title=workspaceText("Einstellungen","Settings");
+  settings.title=title;settings.setAttribute("aria-label",title);
+  settings.querySelector("span").textContent=title;
+  document.getElementById("sectionNavigation").setAttribute("aria-label",workspaceText("Unterbereiche","Sections"));
   document.getElementById("headerProfileSelect").setAttribute("aria-label", workspaceText("Geräteprofil", "Device profile"));
-  menuToggle.setAttribute("aria-label", workspaceText("Menü", "Menu"));
-  menuToggle.title = workspaceText("Menü", "Menu");
+  setRailState();
   renderWorkspaceNavigation();
   if (typeof translateStart === "function") translateStart();
 }
-function initializeWorkspaceMenu(headerActions, settingsButton) {
-  const menu = document.createElement("div"); menu.className = "workspace-menu";
-  const toggle = document.createElement("button"); toggle.type = "button"; toggle.id = "workspaceMenuToggle";
-  toggle.className = "ghost"; toggle.textContent = "⋯";
-  toggle.setAttribute("aria-expanded", "false"); toggle.setAttribute("aria-controls", "workspaceMenuPanel");
-  const panel = document.createElement("div"); panel.id = "workspaceMenuPanel"; panel.className = "workspace-menu-panel"; panel.hidden = true;
-  const items = [settingsButton, document.getElementById("checkServiceToolUpdate"), document.getElementById("openGuide")];
-  for (const item of items) { item.classList.remove("icon-button"); panel.appendChild(item); }
-  const close = (restoreFocus = false) => {
-    panel.hidden = true; toggle.setAttribute("aria-expanded", "false");
-    if (restoreFocus) toggle.focus();
-  };
-  const open = () => { panel.hidden = false; toggle.setAttribute("aria-expanded", "true"); };
-  toggle.addEventListener("click", () => { if (panel.hidden) open(); else close(); });
-  toggle.addEventListener("keydown", event => {
-    if (event.key === "ArrowDown") { event.preventDefault(); open(); items[0].focus(); }
-  });
-  panel.addEventListener("click", event => { if (event.target.closest("button")) close(); });
-  menu.addEventListener("keydown", event => {
-    if (event.key === "Escape" && !panel.hidden) { event.preventDefault(); close(true); }
-    if (!panel.hidden && ["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key) && items.includes(document.activeElement)) {
-      event.preventDefault();
-      const index = items.indexOf(document.activeElement);
-      const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : (index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
-      items[next].focus();
-    }
-  });
-  document.addEventListener("click", event => { if (!menu.contains(event.target)) close(); });
-  menu.addEventListener("focusout", event => { if (!menu.contains(event.relatedTarget)) close(); });
-  menu.append(toggle, panel); headerActions.appendChild(menu);
+const workspaceIcons={
+ gear:'M10 2h4l.6 2.6 2 .9 2.3-1.3 2 3.5-2 1.8v4.8l2 1.8-2 3.5-2.3-1.3-2 .9L14 22h-4l-.6-2.8-2-.9-2.3 1.3-2-3.5 2-1.8V9.5l-2-1.8 2-3.5 2.3 1.3 2-.9zM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
+ panel:'M3 4h18v16H3zM9 4v16',next:'M9 6l6 6-6 6',
+ start:'M4 20l13-13 3 3L7 23zM13 11l3 3M5 2v6M2 5h6M19 16v6M16 19h6',
+ device:'M3 4h18v13H3zM12 17v4M7 21h10M6 13h3l2-5 3 6 2-3h2',
+ firmware:'M5 5h14v14H5zM9 9h6v6H9zM8 2v3M16 2v3M8 19v3M16 19v3M2 8h3M2 16h3M19 8h3M19 16h3',
+ plan:'M12 6Q8 3 2 5v15q6-2 10 1 4-3 10-1V5q-6-2-10 1v15',
+ water:'M12 2C10 6 5 10 5 14a7 7 0 0 0 14 0c0-4-5-8-7-12zM9 14q0 3 3 3',
+ edit:'M3 7h3m5 0h10M3 17h10m5 0h3M6 4h5v6H6zM13 14h5v6h-5z',
+ backup:'M3 5h18v4H3zM5 9v12h14V9M10 13h4',
+ update:'M20 5v6h-6M4 19v-6h6M20 11a8 8 0 0 0-15-3M4 13a8 8 0 0 0 15 3',
+ move:'M3 7h18l-4-4m4 14H3l4 4',
+ pin:'M6 3h12v18l-6-4-6 4z',
+ folder:'M2 5h8l2 3h10v12H2z',
+ kettle:'M4 10h16v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM2 12h2m16 0h2M8 7c2-2-2-3 0-5m4 5c2-2-2-3 0-5m4 5c2-2-2-3 0-5',
+ batch:'M6 4H4v17h16V4h-2M9 2h6v5H9zM8 12h8M8 16h6',
+
+ service:'M3 5h18v14H3zM6 10h3l2-3 3 9 2-5h2',
+ ph:'M8 3h8M10 3v7L4 20q0 1 1 1h14q1 0 1-1L14 10V3M8 15h8',
+ cooling:'M12 2v20M3 7l18 10M3 17 21 7M9 4l3 3 3-3M9 20l3-3 3 3M4 10l4-1-1-4M17 19l-1-4 4-1M4 14l4 1-1 4M17 5l-1 4 4 1',
+ tools:'M5 2h14v20H5zM8 6h8v3H8zM9 13h.1M12 13h.1M15 13h.1M9 17h.1M12 17h.1M15 17h.1',
+};
+function setRailState(){
+  const rail=document.getElementById("workspaceRail"),toggle=document.getElementById("railToggle");
+  const overlay=window.matchMedia("(max-width: 930px)").matches;
+  const open=overlay?rail.classList.contains("revealed"):!document.body.classList.contains("rail-closed");
+  rail.classList.toggle("compact",!open);
+  toggle.setAttribute("aria-expanded",String(open));
+  toggle.title=open?workspaceText("Navigation einklappen","Collapse navigation"):workspaceText("Navigation öffnen","Open navigation");
+  toggle.setAttribute("aria-label",toggle.title);
 }
-function renderWorkspaceNavigation() {
-  const root = document.getElementById("mainNavigation"), sub = document.getElementById("sectionNavigation");
-  root.replaceChildren(); sub.replaceChildren();
-  const selected = Object.keys(workspaceGroups).find(key => workspaceGroups[key].some(row => row[0] === workspaceView));
-  const labels = {start:["Assistenten","Assistants"],device:["Gerät","Device"],firmware:["Firmware","Firmware"],data:["Daten","Data"],service:["Service","Service"]};
-  for (const key of Object.keys(workspaceGroups)) {
-    const button = document.createElement("button"); button.type = "button";
-    button.textContent = workspaceText(...labels[key]);
-    if (selected === key) button.setAttribute("aria-current", "page");
-    button.addEventListener("click", () => selectWorkspaceView(workspaceGroups[key][0][0])); root.appendChild(button);
+function initializeRail(settingsCard,settingsButton){
+  const rail=document.getElementById("workspaceRail");
+  const toggle=document.getElementById("railToggle");
+  navIcon(toggle,"panel");
+  try{document.body.classList.toggle("rail-closed",localStorage.getItem("workspace.collapsed")==="true");}catch{}
+  const narrow=window.matchMedia("(max-width: 930px)");
+  toggle.addEventListener("click",()=>{
+    if(narrow.matches)rail.classList.toggle("revealed");
+    else{
+      const closed=document.body.classList.toggle("rail-closed");
+      if(!isExtra(workspaceView))try{localStorage.setItem("workspace.collapsed",String(closed));}catch{}
+    }
+    setRailState();
+  });
+  const hide=()=>{rail.classList.remove("revealed");setRailState();};
+  narrow.addEventListener("change",hide);
+  document.addEventListener("pointerdown",e=>{if(rail.classList.contains("revealed")&&!rail.contains(e.target))hide();});
+  rail.addEventListener("keydown",e=>{if(e.key==="Escape"){hide();toggle.focus();}});
+  rail.addEventListener("click",e=>{if(e.target.closest("[data-view],#workspaceSettingsButton"))hide();});
+  rail.appendChild(settingsButton);
+  const update=document.getElementById("checkServiceToolUpdate");
+  update.classList.remove("icon-button");
+  document.getElementById("openGuide").classList.remove("icon-button");
+  const actions=document.createElement("div");
+  actions.className="actions";
+  const edit=document.createElement("button");
+  edit.type="button";edit.id="editShortcuts";edit.className="ghost";
+  edit.addEventListener("click",()=>showShortcuts(true));
+  actions.append(edit,update);
+  settingsCard.querySelector(".header-side").after(actions);
+  for(const [id,key] of Object.entries({setup:"device",update:"update",migration:"move",backup:"backup"})){
+    navIcon(document.querySelector('[data-assistant="'+id+'"]'),key);
   }
-  const sections = workspaceGroups[selected] || [];
-  for (const row of sections.length > 1 ? sections : []) {
-    if (row[0] === "testrunner" && document.getElementById("tabTestRunner").classList.contains("hidden-panel")) continue;
-    const button = document.createElement("button"); button.type = "button"; button.textContent = workspaceText(row[1], row[2]);
-    if (row[0] === workspaceView) button.setAttribute("aria-current", "page");
-    button.addEventListener("click", () => selectWorkspaceView(row[0])); sub.appendChild(button);
+  new MutationObserver(()=>renderSidebar()).observe(document.getElementById("tabTestRunner"),{attributes:true,attributeFilter:["class"]});
+}
+const brewSections = [
+  ["Wasser & Maische","Water & mash",["batch","ph","water","brew-liquor","brew-blend","brew-strike","brew-infusion","earl"]],
+  ["Würze & Kochen","Wort & boil",["brew-hops","brew-evaporation","brew-gravity","brew-efficiency"]],
+  ["Messen & Umrechnen","Measurements",["brew-extract","brew-hydrometer","brew-refractometer","brew-temperature","brew-volume"]],
+  ["Gärung & Abfüllung","Fermentation & packaging",["yeast","brew-alcohol","brew-priming","brew-pressure","brew-carbon"]]
+];
+function brewHeading(text) {
+  const heading = document.createElement("strong");
+  heading.textContent = text;
+  return heading;
+}
+function navIcon(target,key){
+  const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+  svg.setAttribute("viewBox","0 0 24 24");
+  svg.setAttribute("aria-hidden","true");
+  svg.setAttribute("class","nav-icon");
+  const path=document.createElementNS(svg.namespaceURI,"path");
+  path.setAttribute("d",workspaceIcons[key]);
+  svg.appendChild(path);
+  target.prepend(svg);
+}
+const navRows=new Map(Object.values(workspaceGroups).flat().map(row=>[row[0],row]));
+const coreBrew=["batch","designer","water","ph","tools"];
+const viewIcons={
+  start:"start",connection:"device",install:"firmware",maintenance:"gear",migration:"move",
+  backup:"backup",management:"folder",logging:"service",telegraf:"service",testrunner:"service",
+  batch:"batch",designer:"plan",water:"water",ph:"ph",tools:"tools",
+  earl:"kettle"
+};
+const firmwareViews=["install","maintenance","migration"];
+const serviceViews=["logging","telegraf","testrunner"];
+const isExtra=id=>workspaceGroups.brewday.some(row=>row[0]===id)&&!coreBrew.includes(id);
+function availableView(id){
+  return navRows.has(id)&&(id!=="testrunner"||!document.getElementById("tabTestRunner").classList.contains("hidden-panel"));
+}
+function viewTitle(id){
+  return workspaceText(...navRows.get(id).slice(1,3));
+}
+let lastCalculator;
+try{lastCalculator=localStorage.getItem("brewday.lastCalculator");}catch{}
+let previousRailClosed;
+function calculatorGroups(){
+  return brewSections.map(([de,en,ids])=>[workspaceText(de,en),ids.filter(isExtra)]);
+}
+function favoriteGroups(){
+  return [
+    [workspaceText("Assistenten","Assistants"),["start"]],
+    ["Brautomat",["connection","management","backup"]],
+    ["Firmware",firmwareViews],["Service",serviceViews],
+    [workspaceText("Brautag","Brew day"),coreBrew],...calculatorGroups()
+  ];
+}
+let favorites=[];
+try{
+  const ids=JSON.parse(localStorage.getItem("workspace.favorites")??localStorage.getItem("brewday.favorites"));
+  if(Array.isArray(ids))favorites=[...new Set(ids.map(id=>id==="brew-cooling"?"ph":id).filter(id=>navRows.has(id)))];
+}catch{}
+function navButton(title,action,icon){
+  const button=document.createElement("button");
+  button.type="button";
+  button.title=title;
+  button.setAttribute("aria-label",title);
+  const label=document.createElement("span");
+  label.textContent=title;
+  button.appendChild(label);
+  if(icon)navIcon(button,icon);
+  button.addEventListener("click",action);
+  return button;
+}
+function viewButton(id,icon,active=false,title=viewTitle(id)){
+  const button=navButton(title,()=>navigateWorkspace(id),icon);
+  button.dataset.view=id;
+  if(active)button.setAttribute("aria-current","page");
+  return button;
+}
+function showShortcuts(edit){
+  const dialog=document.getElementById("quickDialog");
+  const heading=document.createElement("h2");
+  heading.id="quickTitle";
+  heading.textContent=workspaceText("Schnellzugriff","Quick access");
+  const list=document.createElement("div"),actions=document.createElement("div");
+  list.className="quick-list";actions.className="actions";
+  dialog.replaceChildren(heading,list,actions);
+  const close=()=>dialog.close();
+  if(edit){
+    for(const [name,ids] of favoriteGroups()){
+      const section=document.createElement("section");
+      section.appendChild(brewHeading(name));
+      for(const id of ids.filter(availableView)){
+        const label=document.createElement("label"),box=document.createElement("input");
+        label.className="checkline";
+        box.type="checkbox";box.value=id;box.checked=favorites.includes(id);
+        label.append(box,viewTitle(id));section.appendChild(label);
+      }
+      list.appendChild(section);
+    }
+    const save=navButton(workspaceText("Speichern","Save"),()=>{
+      const selected=Array.from(list.querySelectorAll("input:checked"),n=>n.value);
+      const next=[...favorites.filter(id=>!availableView(id)),...selected];
+      try{localStorage.setItem("workspace.favorites",JSON.stringify(next));}
+      catch(e){window.alert(String(e));return;}
+      favorites=next;close();renderWorkspaceNavigation();
+    });
+    save.className="primary";
+    actions.appendChild(save);
+  }else{
+    for(const id of favorites.filter(availableView)){
+      list.appendChild(navButton(viewTitle(id),()=>{close();navigateWorkspace(id);}));
+    }
+    actions.appendChild(navButton(workspaceText("Bearbeiten","Edit"),()=>showShortcuts(true),"edit"));
   }
-  document.body.dataset.workspaceView = workspaceView;
-  document.body.dataset.workspaceGroup = selected || "settings";
+  actions.appendChild(navButton(workspaceText("Abbrechen","Cancel"),close));
+  if(!dialog.open)dialog.showModal();
+}
+function renderSidebar(){
+  const root=document.getElementById("mainNavigation");
+  const scroll=root.scrollTop;
+  const focused=root.contains?.(document.activeElement)?document.activeElement.dataset.view:null;
+  const fromQuick=focused&&document.activeElement.closest(".quick-block");
+  const add=(id,parent=root,active=workspaceView===id,title=viewTitle(id))=>{
+    parent.appendChild(viewButton(id,viewIcons[id]||"tools",active,title));
+  };
+  root.replaceChildren();
+  const pins=favorites.filter(availableView);
+  const quick=workspaceText("Schnellzugriff","Quick access");
+  if(pins.length){
+    const block=document.createElement("div");
+    block.className="quick-block";
+    const edit=navButton(quick,()=>showShortcuts(true),"edit");
+    edit.className="quick-edit";
+    const compact=navButton(quick,()=>showShortcuts(false),"pin");
+    compact.className="quick-open";
+    block.append(edit,compact);
+    for(const id of pins)add(id,block);
+    root.appendChild(block);
+  }
+  add("start");
+  root.appendChild(brewHeading("Brautomat"));
+  add("connection");
+  add("install",root,firmwareViews.includes(workspaceView),"Firmware");
+  add("backup");
+  add("management");
+  add("logging",root,serviceViews.includes(workspaceView),"Service");
+  root.appendChild(brewHeading(workspaceText("Brautag","Brew day")));
+  for(const id of coreBrew)add(id,root,workspaceView===id||id==="tools"&&isExtra(workspaceView));
+  root.scrollTop=scroll;
+  if(focused){
+    const parent=fromQuick?".quick-block":":scope";
+    root.querySelector(parent+' > [data-view="'+focused+'"]')?.focus({preventScroll:true});
+  }
+  const settings=document.getElementById("workspaceSettingsButton");
+  if(workspaceView==="settings")settings.setAttribute("aria-current","page");
+  else settings.removeAttribute("aria-current");
+  const sub=document.getElementById("sectionNavigation");
+  sub.replaceChildren();
+  const ids=firmwareViews.includes(workspaceView)?firmwareViews:
+    serviceViews.includes(workspaceView)?serviceViews:[];
+  for(const id of ids.filter(availableView))sub.appendChild(viewButton(id,null,id===workspaceView));
+  renderCalculatorNavigation();
+}
+function renderCalculatorNavigation(){
+  const hub=document.getElementById("calculatorGroups");
+  hub.hidden=!isExtra(workspaceView);
+  if(hub.hidden){
+    if(previousRailClosed!==undefined){
+      document.body.classList.toggle("rail-closed",previousRailClosed);
+      previousRailClosed=undefined;
+      setRailState();
+    }
+    return;
+  }
+  if(previousRailClosed===undefined){
+    previousRailClosed=document.body.classList.contains("rail-closed");
+    document.body.classList.add("rail-closed");
+    setRailState();
+  }
+  if(lastCalculator!==workspaceView){
+    lastCalculator=workspaceView;
+    try{localStorage.setItem("brewday.lastCalculator",lastCalculator);}catch{}
+  }
+  hub.setAttribute("aria-label",viewTitle("tools"));
+  const focused=hub.contains?.(document.activeElement);
+  const scroll=hub.scrollTop;
+  hub.replaceChildren();
+  let selected;
+  for(const [name,keys] of calculatorGroups()){
+    const section=document.createElement("section");
+    section.appendChild(brewHeading(name));
+    for(const id of keys){
+      const button=viewButton(id,null,id===workspaceView);
+      if(id===workspaceView)selected=button;
+      section.appendChild(button);
+    }
+    hub.appendChild(section);
+  }
+  if(focused)selected.focus({preventScroll:true});
+  // activateTab reveals the brewday panel after navigation has rendered.
+  if(typeof requestAnimationFrame==="function")requestAnimationFrame(()=>{
+    if(!selected.isConnected||hub.hidden)return;
+    hub.scrollTop=scroll;
+    if(selected.offsetTop<hub.scrollTop||selected.offsetTop+selected.offsetHeight>hub.scrollTop+hub.clientHeight)
+      hub.scrollTop=selected.offsetTop-hub.clientHeight/2;
+  });
+}
+function renderWorkspaceNavigation(){
+  renderSidebar();
+  const selected=Object.keys(workspaceGroups).find(key=>workspaceGroups[key].some(row=>row[0]===workspaceView));
+  if(typeof BrewDay!=="undefined")BrewDay.show(workspaceView,currentLang);
+  if(document.body.dataset.workspaceView!==workspaceView&&typeof window!=="undefined")window.scrollTo(0,0);
+  document.body.dataset.workspaceView=workspaceView;
+  document.body.dataset.workspaceGroup=selected||"settings";
   renderWorkspaceConnections();
 }
-
 function renderWorkspaceConnections() {
   if (!workspaceReady || typeof lastDeviceStatus === "undefined") return;
   const head = document.getElementById("workspaceConnections");
   const assistant = workspaceView === "start";
-  head.hidden = !["start", "connection", "install", "settings"].includes(workspaceView);
+  head.hidden = false;
   document.getElementById("headerProfileSelect").hidden = assistant || !appConfig.profiles_enabled;
   const s = typeof startState === "undefined" ? null : startState;
   const state = lastDeviceStatus || {};
@@ -205,7 +439,13 @@ async function saveWorkspaceProfilePort() {
     feedback.textContent = error.message;
   }
 }
+function navigateWorkspace(view) {
+  if(view==="designer"&&typeof BrewDay!=="undefined"&&BrewDay.openPlan)return BrewDay.openPlan();
+  selectWorkspaceView(view);
+}
 function selectWorkspaceView(view) {
+  if(view==="tools")view=isExtra(lastCalculator)?lastCalculator:calculatorGroups()[0][1][0];
+  if(view==="testrunner"&&!availableView(view))view="logging";
   if (view !== workspaceView && typeof startState !== "undefined" && startState?.busy) return;
   if (view !== "management" && typeof explorerCanLeave === "function" && !explorerCanLeave()) return;
   workspaceView = view;
@@ -317,6 +557,10 @@ function initializeWorkspace() {
   startStatus.id = "startPreferenceStatus";
   startStatus.setAttribute("role", "status");
   settingsCard.append(showStart, startStatus);
+  const waterSettings = document.createElement("section");
+  waterSettings.id = "brewWaterSettings";
+  waterSettings.className = "workspace-settings-devices";
+  settingsCard.appendChild(waterSettings);
   const devices = document.createElement("section"); devices.className = "workspace-settings-devices";
   const devicesHeading = document.createElement("h3"); devicesHeading.id = "workspaceDevicesTitle";
   const enableLabel = document.createElement("label"); enableLabel.className = "checkline";
@@ -356,18 +600,19 @@ function initializeWorkspace() {
   });
   inventoryActions.append(inventoryPath,inventoryPick);inventory.append(inventoryLabel,inventoryActions,inventoryStatus);settingsCard.appendChild(inventory);
   settings.appendChild(settingsCard); document.querySelector("main.layout").appendChild(settings);
-  const settingsButton = document.createElement("button"); settingsButton.type = "button"; settingsButton.id = "workspaceSettingsButton"; settingsButton.className = "ghost";
-  settingsButton.addEventListener("click", () => selectWorkspaceView("settings"));
-  initializeWorkspaceMenu(headerActions, settingsButton);
+  const settingsButton=navButton(workspaceText("Einstellungen","Settings"),()=>selectWorkspaceView("settings"),"gear");
+  settingsButton.id="workspaceSettingsButton";
+  initializeRail(settingsCard,settingsButton);
   const feedback = document.getElementById("profileFeedback");
+  headerActions.before(feedback);
   document.getElementById("activeDeviceSelect").addEventListener("change", async event => {
     try { await submitDeviceProfile({action:"select", id:event.target.value}); }
     catch (error) { feedback.textContent = error.message; refreshWorkspaceProfiles(); }
   });
   document.getElementById("headerProfileSelect").addEventListener("change", async event => {
-    connectionFeedback.textContent = firmwareFeedback.textContent = "";
+    feedback.textContent = connectionFeedback.textContent = firmwareFeedback.textContent = "";
     try { await submitDeviceProfile({action:"select", id:event.target.value}); }
-    catch (error) { connectionFeedback.textContent = firmwareFeedback.textContent = error.message; refreshWorkspaceProfiles(); }
+    catch (error) { feedback.textContent = connectionFeedback.textContent = firmwareFeedback.textContent = error.message; refreshWorkspaceProfiles(); }
   });
   const tooltip = document.getElementById("connectionTooltip");
   for (const id of ["usbConnectionStatus", "networkConnectionStatus"]) {

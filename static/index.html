@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/workspace.css">
   <link rel="stylesheet" href="/designer.css">
+  <link rel="stylesheet" href="/brautag.css">
   <link rel="stylesheet" href="/theme.css">
 </head>
 <body>
@@ -18,9 +19,14 @@
       <span id="appLoadingText">ServiceTool wird geladen ...</span>
     </div>
   </div>
+  <aside id="workspaceRail">
+    <div><strong id="railTitle">Navigation</strong><button type="button" id="railToggle" aria-controls="mainNavigation"></button></div>
+    <nav id="mainNavigation" aria-label="Navigation"></nav>
+  </aside>
+  <dialog id="quickDialog" aria-labelledby="quickTitle"></dialog>
   <header class="hero">
     <div>
-      <h1 id="title">Brautomat32 ServiceTool V 2.1.5</h1>
+      <h1 id="title">Brautomat32 ServiceTool V 2.2.0</h1>
     </div>
     <div class="hero-actions">
       <div id="workspaceConnections" class="workspace-connections" hidden>
@@ -74,7 +80,6 @@
     <span id="activeDeviceAddress"></span>
     <span id="profileFeedback" role="status" aria-live="polite"></span>
   </div>
-  <nav id="mainNavigation" class="workspace-navigation" aria-label="Hauptbereiche"></nav>
   <nav id="sectionNavigation" class="workspace-sections" aria-label="Unterbereiche"></nav>
 
   <form id="wifiSettingsForm" autocomplete="off" hidden></form>
@@ -189,13 +194,14 @@
           <label>
             <span id="packageSourceLabel">Package source</span>
             <select id="packageSource">
-              <option value="release">1.66 Release</option>
-              <option value="development">1.66 Development</option>
-              <option value="development_170">1.70 IDF5 Beta</option>
-              <option value="release_idf6">IDF6 Release</option>
-              <option value="development_idf6">IDF6 Development</option>
-              <option value="special">Special Version</option>
+              <option value="release_idf6">Latest Release ESP-IDF6</option>
+              <option value="development_idf6">Latest Development ESP-IDF6</option>
+              <hr>
+              <option value="release">EOL Release ESP-IDF5 V 1.66</option>
+              <option value="development">EOL Development ESP-IDF5 V 1.66</option>
+              <hr>
               <option value="open">Open directory</option>
+              <option value="special">Special Version</option>
             </select>
           </label>
           <label id="packageVersionGroup" class="hidden-panel">
@@ -647,6 +653,10 @@
       </section>
     </section>
 
+    <section class="tab-panel span-2" data-panel="brewday" id="brewday">
+      <nav id="calculatorGroups" hidden></nav>
+      <div id="brewContent"></div>
+    </section>
   </main>
 
   <div id="guideModal" class="modal-shell hidden-panel" role="dialog" aria-modal="true" aria-labelledby="guideTitle">
@@ -725,6 +735,8 @@
       <div class="actions"><button id="profileSave" type="submit">Speichern</button><button id="profileCancel" type="button" class="ghost">Abbrechen</button><button id="profileRemove" type="button" class="danger">Gerät entfernen</button></div>
     </form>
   </dialog>
+  <script src="/brautag-core.js"></script>
+  <script src="/brautag.js"></script>
   <script src="/workspace.js"></script>
   <script src="/help.js"></script>
   <script src="/explorer.js"></script>

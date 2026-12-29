@@ -35,37 +35,112 @@ abwählen.
 
 ### Wo finde ich was?
 
-- **Gerät:** Verbindung und WLAN einrichten.
-- **Firmware:** Firmware installieren, Webdateien aktualisieren und die
-  Websprache ändern.
-- **Daten:** Pläne im Rezept Planer bearbeiten, Dateien im Explorer verwalten
-  und Sicherungen bearbeiten.
-- **Service:** Serial Monitor, Telegraf, Wartung, Migration und gegebenenfalls
-  Test Runner.
-- **Drei-Punkte-Menü:** Einstellungen, ServiceTool-Updates und diese Hilfe.
+- **Brautomat** enthält Gerät & Verbindung, Firmware, Sicherungen,
+  Explorer und Service. Wartung und Migration findest du unter Firmware.
+- **Brautag** enthält Mein Sud, Maischeplaner, Brauwasser Aufbereitung,
+  Sud Kontrolle und die weiteren Braurechner.
+- Die **Einstellungen** findest du unten in der Seitenleiste.
+  Über **Schnellzugriff bearbeiten** wählst du persönliche Favoriten.
+  Bei eingeklappter Seitenleiste öffnet das Lesezeichen die Auswahl.
 
-Die Hilfe öffnet das Kapitel zum aktuellen Bereich. Die Suche links durchsucht
-auch die Kapiteltexte. Ein Suchbegriff wie **WLAN**, **Backup** oder
-**Migration** grenzt die Kapitel ein.
+Die Suche in der Hilfe durchsucht Überschriften und Kapiteltexte.
+Für den Brautag findest du den Ablauf hier im Einstieg. Der
+[Maischeplaner](#maischeplaner) hat ein eigenes Kapitel.
 
 ### Die Kopfzeile lesen
 
-Links wählst du das aktive Gerät. Daneben stehen COM-Port, URL und erkannte
-Firmwareversion, jeweils durch einen Punkt getrennt. Rechts steht der
-Verbindungs- und Prozessstatus. So kannst du vor einer Aktion kontrollieren,
-welches Gerät angesprochen wird.
+Oben rechts stehen die Verbindungsanzeigen, die Hilfe und bei aktivierten
+Geräteprofilen die Geräteauswahl. Kontrolliere das Ziel vor jeder Übertragung.
 
-Das Drei-Punkte-Menü rechts oben enthält **Einstellungen**, **Auf Updates
-prüfen** und **Hilfe**. Die Vor- und Zurück-Schaltflächen unten in dieser Hilfe
+Die Vor- und Zurück-Schaltflächen unten in dieser Hilfe
 wechseln das Kapitel. Auf schmalen Fenstern steht die Kapitelübersicht über dem
 Text.
 
 ### Zwei unterschiedliche Updates
 
-**Firmware** aktualisiert den Brautomat. **Auf Updates prüfen** im
-Drei-Punkte-Menü prüft das ServiceTool auf deinem Computer.
+**Firmware** aktualisiert den Brautomat. **Auf Updates prüfen** unter
+**Einstellungen** prüft das ServiceTool auf deinem Computer.
 
-Weiter mit [Geräte & WLAN](#geräte--wlan).
+### Brautag mit oder ohne aktiven Sud
+
+**Brauwasser Aufbereitung** und **Sud Kontrolle** kannst du direkt nutzen.
+Ohne aktiven Sud bleiben deine Eingaben bis zum Neuladen oder Sudwechsel
+erhalten. Für eine gemeinsame Rezeptbasis beginne mit **Mein Sud**.
+
+1. Wähle eine Quelle. Du kannst einen Sud manuell anlegen, aus KBH2,
+   einer MMuM-JSON-Datei oder Brewfather laden oder mit einem Plan aus
+   **Inventar** oder **Entwürfe** beginnen. Bei Brewfather wählst du
+   zwischen Rezepten und Suden. Für die spätere Messwertübertragung
+   brauchst du den zugehörigen Brewfather-Sud.
+2. Prüfe Hauptguss, Nachguss, Schüttung und geplante Ausschlagmenge.
+   Ergänze fehlende Werte, insbesondere bei einem vorhandenen Maischeplan.
+3. Prüfe unter **Maischeplan** die Zuordnung. Bei mehreren passenden
+   Plänen ist der jüngste vorausgewählt, sofern du noch keinen festgelegt
+   hast. Du kannst einen anderen Plan verknüpfen, **Aus Rezept erstellen**
+   wählen, wenn ein Rezept vorliegt, oder **Ohne Maischeplan** fortfahren.
+4. Klicke auf **Sud übernehmen**. Kontrolliere den aktiven Sud neben der
+   Überschrift. Ändere schreibgeschützte Rezeptwerte in **Mein Sud** und
+   übernimm die Änderungen dort.
+
+**Neuer Sud** öffnet ein leeres Formular. **Verwerfen** verwirft die
+Bearbeitung. **Sud abwählen** entfernt nach Bestätigung die Messwerte,
+Aufbereitung, den pH-Verlauf und den Hefebestand des aktiven Sudes.
+Dabei wird keine neue Sicherung angelegt.
+
+### Brauwasser Aufbereitung
+
+1. Wähle dein **Rohwasser**. Unter **Wasserprofile bearbeiten** kannst du
+   eine Analyse eingeben oder ein Profil aus KBH2 oder Brewfather laden.
+   Prüfe und speichere die Werte. Der Rechner verwendet die lokale Kopie.
+   Über **Aktualisieren** kannst du die Quelldaten erneut abrufen.
+2. Prüfe das **Wasserzielprofil**. Du kannst es unabhängig vom Bierstil
+   wählen oder über **Eigene Zielbereiche** anpassen.
+3. Lege unter **Aufbereitung konfigurieren** die verfügbaren Salze,
+   die Säure für den Hauptguss und bei Bedarf die Ansäuerung des
+   Nachgusses fest. Prüfe die Konzentrationen deiner Präparate.
+4. Klicke auf **Berechnen**. Die Tabelle zeigt die Zugaben je Schritt.
+   Verschiebe die blauen Rauten im Diagramm, um die Empfehlung anzupassen.
+   Alle betroffenen Werte und Zugaben ändern sich mit. Erneutes Berechnen
+   startet wieder beim Rohwasser.
+5. Mit **Aufbereitung übernehmen** fließen die Zugaben für Haupt- und
+   Nachguss in die Säurebilanz ein. **Auf Rohwasser zurücksetzen** entfernt
+   die übernommene Aufbereitung. Erfasste pH-Korrekturen bleiben erhalten.
+
+Die Maische-pH-Prognose setzt ausreichende Malzdaten voraus. **Maische
+(Plan)** ist ein Vorschlag. Erst die bestätigte Gabe in der Sud Kontrolle
+zählt zur Bilanz. Die Anzeige in mg/l bezieht sich auf die geplante
+Ausschlagmenge. Die Geschmacksschwelle von etwa 400 mg/l gilt nur für
+Milchsäure.
+
+### Sud Kontrolle
+
+1. Wähle unter **pH-Korrektur** zuerst den Prozess. Prüfe Ziel-pH, Säure
+   und Konzentration. Gib den gemessenen pH ein. Bestätige eine Zugabe
+   erst, wenn du sie vorgenommen hast. Trage die nächste Messung im
+   selben Prozess ein, um die Wirkung im Verlauf zu sehen. Über die
+   Symbole in der Zeile kannst du Einträge ändern oder löschen.
+2. Erfasse bei **Pfannevoll** und **Kochende** das abgelesene Volumen,
+   die tatsächliche Würzetemperatur und den temperaturkorrigierten
+   Extrakt in °P. Ersetze die Vorgaben von 50 °C und 75 °C durch deine
+   Messwerte. Das ServiceTool rechnet das Volumen auf 20 °C um.
+3. Für die Sudhausausbeute verwende zusammengehörige Messwerte bei
+   Kochende vor der Heißtrubabscheidung. Die Verdampfung lässt sich nur
+   aus Messungen vor der Zugabe von Wasser oder Eis bestimmen.
+4. Über **Verdünnen & Kühlen** wählst du die gewünschte Funktion.
+   Prüfe das aktuelle Würzevolumen, die Stammwürze und die für die
+   Berechnung angezeigten Temperaturen.
+
+Für KBH2 überträgst du die angezeigten Werte von Hand. Das ServiceTool
+schreibt nicht in die KBH2-Datenbank. Bei einem verknüpften Brewfather-Sud
+prüfst du die Werte über **Brewfather · Vergleichen**. Die Übertragung
+erfordert deine Bestätigung und die Berechtigung `batches.write`.
+
+### Braurechner
+
+Wähle links den Rechner aus der passenden Rubrik. Rechts stehen Eingaben und
+Ergebnis. Unter **Quellen → Berechnung** findest du Rechenweg und
+Grundlagen. In der Wasseraufbereitung und der Sud Kontrolle öffnet **?**
+die Hinweise zur Berechnung.
 
 ## Geräte & WLAN
 
@@ -90,7 +165,7 @@ Ziel. ServiceTool prüft dann dessen gemeldete IP-Adresse. Unter
 
 ### WLAN einrichten
 
-1. Wähle oben das gewünschte Gerät und unter **Gerät** dessen COM-Port aus.
+1. Wähle das Gerät und unter **Gerät & Verbindung** den COM-Port.
 2. Klicke im WLAN-Bereich auf den Scan-Pfeil. Warte auf das Ende des Scans.
 3. Wähle dein Netzwerk aus oder trage die SSID ein. Gib das Passwort ein.
    Mit dem Auge neben dem Feld kannst du es anzeigen und wieder verbergen.
@@ -133,9 +208,10 @@ Profilwechsel oder Neustart gilt wieder der gespeicherte Port.
 ### Ein Firmwarepaket auswählen
 
 1. Öffne **Firmware** und kontrolliere oben das aktive Gerät und dessen Version.
-2. Wähle die gewünschte Zielversion: **1.66 Release**, **1.66 Development** oder
-   **1.70 IDF5 Beta**, **IDF6 Release** und **IDF6 Development**.
-   Die Development-Pakete sind Entwicklungsversionen.
+2. Wähle **Latest Release ESP-IDF6** oder **Latest Development ESP-IDF6**.
+   Für das alte Layout stehen **EOL Release ESP-IDF5 V 1.66** und
+   **EOL Development ESP-IDF5 V 1.66** zur Auswahl.
+   Prüfe vor der Installation, ob das Speicherlayout zum Gerät passt.
 3. Bei **Special Version** wähle zusätzlich einen der angebotenen Stände.
    Achte auf die Versionsangabe, wenn mehrere Einträge zum selben Stand
    erscheinen. Mit **Open directory** wählst du ein lokales Paketverzeichnis.
@@ -149,8 +225,8 @@ nicht von Hand umschreiben.
 
 ### Per USB installieren
 
-1. Beende laufende Brau- und Fermenterprozesse. Wähle unter **Gerät** den
-   richtigen COM-Port und lass die Verbindung prüfen.
+1. Beende laufende Brau- und Fermenterprozesse. Wähle unter
+   **Gerät & Verbindung** den richtigen COM-Port und lass die Verbindung prüfen.
 2. Wähle unter **Firmware** das Zielpaket und die Flash-Baudrate.
    **Flash löschen** und **Dateisystem überschreiben (LittleFS)** sind
    standardmäßig aus. Löschen entfernt Einstellungen und Dateien. Die
@@ -213,19 +289,17 @@ Wähle auch hier eine Paketquelle, die zur installierten Firmwaregeneration
 passt. Die Sprache des ServiceTools selbst stellst du unter **Einstellungen**
 um.
 
-## Rezept Planer
+## Maischeplaner
 
-Die Abbildungen zeigen einen Beispielplan. Klicke auf ein Bild, um es
-in voller Größe in einem neuen Tab zu öffnen.
+Wenn du in **Mein Sud** einen Plan zugeordnet hast, prüfe beim Öffnen
+den gewählten Stand. Du kannst auch direkt im Maischeplaner beginnen.
 
 ### Einen Plan bearbeiten
 
-Öffne **Daten → Rezept Planer**. Links stehen Quellen und Bausteine, in der
-Mitte
-liegt der ausführbare Plan. Rechts bearbeitest du den ausgewählten Schritt;
-darunter liegt das **Dock**. Die Symbolbuttons zeigen beim Darüberfahren
-ihre Funktion. Blau kennzeichnet Neu, Öffnen und Speichern; Grün die Übernahme
-ins Inventar. Eigenschaften, Prüfen und Vergleichen verwenden ebenfalls Blau.
+Öffne **Brautag → Maischeplaner**. Links findest du Quellen und Bausteine,
+in der Mitte den ausführbaren Plan. Rechts bearbeitest du die Eigenschaften
+des markierten Schritts. Darunter liegt das **Dock**. Zeige mit der Maus auf
+ein Symbol, um seine Funktion zu sehen.
 Deaktivierte Buttons sind hellgrau, Löschen ist rot.
 
 1. Lade einen Plan aus einer Quelle oder beginne mit **Neuer Plan**.
@@ -248,10 +322,6 @@ ohne Markierung am Ende. **Entf** löscht markierte Tabellenzeilen. In einem
 Eingabefeld bearbeitest du mit der Tastatur weiterhin dessen Inhalt.
 Dialoge schließt du über das **X oben rechts**. Bei ungespeicherten
 Planänderungen erscheint beim Planwechsel eine Rückfrage.
-
-![Rezept Planer: Übersicht](img/planner-overview-de.png)
-
-Schnellstart links, Plan in der Mitte, Eigenschaften und Dock rechts.
 
 ### Einen Plan manuell erstellen
 
@@ -292,8 +362,7 @@ Die Auswahl gilt jeweils innerhalb der Plantabelle oder des Docks.
 - **Brewfather:** Rezepte oder Sude aus deinem Konto. Die Suche filtert die
   bereits geladenen Einträge; **Weitere laden** ruft weitere Einträge ab.
 - **kleinerBrauhelfer2:** Rezepte aus der eingestellten SQLite-Datenbank,
-  ausschließlich
-  lesend.
+  nur lesend.
 - **Datei Import:** Öffnet direkt die Dateiauswahl. Unterstützt werden JSON-
   Exporte von Brautomat, MaischeMalzundMehr, Brewfather, kleinerBrauhelfer2 und
   ServiceTool-Entwürfe. Das Format wird automatisch erkannt. Andere JSON-Dateien
@@ -457,7 +526,7 @@ neueste zuerst. **Neueste** kennzeichnet den letzten Stand. Ein Klick auf den
 Namen öffnet den gewählten Stand; im Explorer erscheint die Dateivorschau.
 **Erstellt** und **Aktualisiert** zeigen die verfügbaren Zeitangaben. Wenn kein
 Erstellungsdatum bekannt ist, steht dort **—**.
-Öffnest du einen Inventarplan im Rezept Planer, entsteht ein neuer
+Öffnest du einen Inventarplan im Maischeplaner, entsteht ein neuer
 Arbeitsstand. Die Inventardatei bleibt bis zur erneuten Übernahme unverändert.
 Die Konfiguration wird wiederhergestellt; zusätzliche gespeicherte Dock-Schritte
 werden zur Übernahme angeboten.
@@ -479,7 +548,7 @@ Ein Maischeplan für Master und Worker bleibt ein gemeinsamer Plan beim Master.
 Beim Upload wird für Maischepläne `/Rezepte/Dateiname.json` vorausgewählt;
 lokale Geräteordner werden nicht auf das Gerät übertragen. Der Ordnername
 ändert nicht das ausgewählte Zielgerät.
-Entwürfe und ergänzende Rezept Planer-Daten liegen im Unterordner `designer` des
+Entwürfe und ergänzende Maischeplaner-Daten liegen im Unterordner `designer` des
 ServiceTool-Datenverzeichnisses. Für eine spätere Bearbeitung mit Dock und
 Konfiguration müssen beide Bestände erhalten bleiben.
 
@@ -497,8 +566,6 @@ Zuordnung verschieben. Mit dem **Pfeil nach links** zwischen den Tabellenhälfte
 Das rote X in der Werkzeugleiste (**Vergleich beenden**) führt zurück
 zur Bearbeitung.
 Anschließend kannst du ihn an die gewünschte Position ziehen.
-
-![Zwei Pläne vergleichen](img/planner-comparison-de.png)
 
 Geänderte Schritte sind farbig hervorgehoben.
 
@@ -522,10 +589,6 @@ Schrittanzahl, manuelle Übergänge und Zeitangaben. Die Zeiten enthalten kein
 Aufheizen, Abkühlen oder manuelles Warten/Läutern. Bei Dekoktion ist die Zeit
 bis zum ersten Kochschritt nicht die gesamte Maischedauer.
 
-![Planprüfung und Zeitübersicht](img/planner-review-de.png)
-
-Hinweise und Zeitangaben helfen bei der Kontrolle des Plans.
-
 ### Maischepläne öffnen und übertragen
 
 Lokale Dateien öffnest du über die Einträge unter **Quellen**.
@@ -534,15 +597,15 @@ nach `/Rezepte` auf dem aktiven Gerät. Eine gleichnamige Datei wird ersetzt.
 Bei Multidevice erfolgt die Übertragung auf den Master. Der Maischeprozess
 wird dadurch nicht gestartet. Alternativ steht der **Explorer** zur Verfügung.
 
-## Daten
+## Explorer und Sicherungen
 
 ### Explorer
 
 Unter **Inventar → Entwürfe** findest du direkt unter **Maischepläne**
 deine gespeicherten Entwürfe mit ihren Versionen. Ein Klick auf einen Stand
-öffnet ihn im Rezept Planer. Sortieren und Löschen funktionieren wie dort.
+öffnet ihn im Maischeplaner. Sortieren und Löschen funktionieren wie dort.
 
-Öffne **Daten → Explorer**. Links wählst du das aktive Gerät oder das lokale
+Öffne **Brautomat → Explorer**. Links wählst du das aktive Gerät oder das lokale
 Inventar. Schnellzugriffe führen zu Plänen, Profilen, Konfiguration und Logs.
 **Alle Dateien** zeigt das Dateisystem des gewählten Speicherorts. Der Pfad oben
 zeigt deinen aktuellen Ordner; ein aktiver Filter wird daneben angezeigt.
@@ -557,9 +620,9 @@ Die Symbole erklären ihre Funktion per Tooltip, auch bei Tastaturfokus.
 - **Herunterladen** speichert die Datei auf dem PC; **Hochladen** öffnet die
   Dateiauswahl des PCs. Für Maischepläne, Fermenterpläne, Profile und
   Konfigurationen wird vor dem Upload das Brautomat-Dateiformat geprüft.
-  Für einen Brewfather-Export öffne zuerst **Rezept Planer → Datei Import**.
+  Für einen Brewfather-Export öffne zuerst **Maischeplaner → Datei Import**.
   Übernimm das Rezept als Maischeplan, bearbeite und prüfe es dort. Übertrage
-  danach den Plan aus dem Rezept Planer oder speichere ihn im Inventar.
+  danach den Plan aus dem Maischeplaner oder speichere ihn im Inventar.
   Ein unveränderter Brewfather-Export ist kein direkt übertragbarer Maischeplan.
   Auch beim Übertragen aus dem Inventar wird das Zielformat geprüft.
 - **Im lokalen Inventar speichern** beziehungsweise **Auf Gerät übertragen**
@@ -580,7 +643,7 @@ inkompatiblen Dateinamen. Der Dateiname wird unverändert übernommen.
 
 Unter **Logs** findest du `webUpdateLog.txt` und `autotune_log.txt`.
 Binärdateien und Dateien über 4 MiB kannst du herunterladen, aber nicht im
-Explorer bearbeiten. Unter **Menü → Einstellungen → Lokales Inventar** wählst du
+Explorer bearbeiten. Unter **Einstellungen → Lokales Inventar** wählst du
 das Inventarverzeichnis. Ohne gespeicherte Auswahl gilt das Programmverzeichnis.
 
 #### Navigation und Schnellzugriff
@@ -589,13 +652,13 @@ Die Überschriften für Gerät, **Inventar** und **Schnellzugriff** lassen sich
 ein- und ausklappen. Der Zustand bleibt beim Aktualisieren erhalten.
 Mit **..** gehst du einen Ordner zurück; im Stammverzeichnis entfällt dieser
 Eintrag. Über die Pfadangabe kannst du übergeordnete Ordner direkt öffnen.
-Im Rezept Planer endet die Navigation dagegen beim Ordner `Rezepte`.
+Im Maischeplaner endet die Navigation dagegen beim Ordner `Rezepte`.
 
 Das **Plus** bei Schnellzugriff bindet einen vorhandenen lokalen Ordner ein.
 Das Entfernen eines Schnellzugriffs löscht dessen Dateien nicht.
 Neue Ordner legst du über das Ordnersymbol in der Werkzeugleiste an.
 Das Inventar kannst du auch ohne erreichbaren Brautomat verwenden.
-Scheitert der Gerätezugriff, prüfe unter **Gerät** die Adresse und Verbindung
+Prüfe bei Zugriffsfehlern die Adresse unter **Gerät & Verbindung**
 und versuche es anschließend mit **Aktualisieren** erneut.
 
 #### Ordner und Versionen im Inventar
@@ -612,7 +675,7 @@ verfügbaren Datumsangaben; **—** bedeutet, dass kein Datum bekannt ist.
 Der rote Papierkorb einer Version löscht diesen Stand, der einer Gruppe alle
 zugehörigen Versionen. Die Rückfrage nennt den Umfang. Verbleibende Versionen
 werden neu nummeriert. **Entwürfe** unter Inventar öffnet gespeicherte
-Arbeitsstände im Rezept Planer, einschließlich der dortigen Dock-Funktionen.
+Arbeitsstände im Maischeplaner, einschließlich der dortigen Dock-Funktionen.
 
 #### Einen Inventarplan auf das Gerät übertragen
 
@@ -628,7 +691,7 @@ Die Übertragung startet keinen Maischeprozess.
 
 ### Konfiguration sichern und wiederherstellen
 
-1. Öffne **Daten → Sichern & Wiederherstellen**.
+1. Öffne **Brautomat → Sichern & Wiederherstellen**.
 2. Erstelle ein Konfigurationsbackup. Es wird lokal gespeichert und in der Liste
    angeboten.
 3. Zur Wiederherstellung wähle das passende Backup oder eine externe JSON-Datei.
@@ -680,7 +743,7 @@ Eine laufende Telegraf-Sitzung kann einen Geräteprofilwechsel verhindern.
 
 ### Wartung
 
-Unter **Service → Wartung** kannst du den Wartungsmodus starten beziehungsweise
+Unter **Firmware → Wartung** kannst du den Wartungsmodus starten beziehungsweise
 beenden. Beachte Hinweise auf laufende Prozesse und auf eine blockierte
 Hauptfirmware.
 
@@ -690,11 +753,11 @@ nicht](#fehlerbehebung).
 
 ### Eine blockierte Hauptfirmware reparieren
 
-1. Lies unter **Service → Wartung** den angezeigten Grund. Die Reparatur wird
+1. Lies unter **Firmware → Wartung** den angezeigten Grund. Die Reparatur wird
    bei unvollständig geschriebener Hauptfirmware angeboten.
 2. Wähle unter **Firmware** die gewünschte Paketquelle und gegebenenfalls die
    Version aus.
-3. Kehre zu **Service → Wartung** zurück und klicke auf **Hauptfirmware
+3. Kehre zu **Firmware → Wartung** zurück und klicke auf **Hauptfirmware
    reparieren**.
 4. Kontrolliere das im Bestätigungsdialog genannte Paket. Bestätige die
    Übertragung und warte auf Prüfung und Ergebnis.
@@ -712,7 +775,7 @@ Entwicklungsumgebung. Für normale Wartungsaufgaben wird er nicht benötigt.
 
 Verwende **Assistenten → Firmware migrieren** für unterstützte Layoutwechsel.
 Der Assistent ermittelt die passende veröffentlichte Zielversion.
-Unter **Service → Migration** kannst du ein Paket manuell wählen oder einen
+Unter **Firmware → Migration** kannst du ein Paket manuell wählen oder einen
 unterbrochenen Vorgang fortsetzen.
 
 ### Voraussetzungen
@@ -727,7 +790,8 @@ Unterstützt werden ESP32-Geräte mit 4 MiB Flash.
    sicher, dass seine URL erreichbar ist.
 2. Öffne **Assistenten → Firmware migrieren** und lass das Gerät prüfen.
 3. Kontrolliere die angezeigte Zielversion. Für ein selbst gewähltes Paket
-   öffne **Service → Migration** und kontrolliere unter **Gerät** den COM-Port.
+   öffne **Firmware → Migration** und kontrolliere den COM-Port unter
+   **Gerät & Verbindung**.
 4. Starte die Migration. Halte USB und Stromversorgung bis zum Abschluss
    verbunden.
 5. Lies das Ergebnis. Ein gestarteter Vorgang ist noch kein erfolgreicher
@@ -760,7 +824,7 @@ wiederherstellen. Sie ersetzen auch die Firmware.
 
 ## Einstellungen
 
-Öffne das **Drei-Punkte-Menü → Einstellungen**.
+Öffne **Einstellungen**.
 
 ### Gespeicherte Einstellungen und Zugangsdaten
 
@@ -802,7 +866,7 @@ für die Fehlersuche ein.
    du einen eigenen Profilnamen vergeben.
 3. Speichere das Profil. Die Oberfläche wird mit dem gewählten Gerät neu
    geladen.
-4. Richte bei Bedarf unter **Gerät** das WLAN ein.
+4. Richte bei Bedarf unter **Gerät & Verbindung** das WLAN ein.
 
 COM-Port und URL sind Pflicht. Die URL muss beim Speichern noch nicht erreichbar
 sein. Für das erste Gerät lautet der Standard `http://brautomat`; vorhandene
@@ -822,7 +886,7 @@ erhalten. Das Entfernen eines Profils löscht keine Daten auf dem Brautomat.
 
 ### Das ServiceTool aktualisieren
 
-Wähle **Drei-Punkte-Menü → Auf Updates prüfen**. Ein angebotenes Update wird als
+Wähle **Einstellungen → Auf Updates prüfen**. Ein angebotenes Update wird als
 ZIP heruntergeladen und anhand seiner Prüfsumme geprüft. Ob die Installation
 automatisch erfolgen kann, zeigt der Updatedialog an. Bei unterstützter
 Installation verlangt das ServiceTool eine Bestätigung, bevor es beendet,
@@ -833,8 +897,8 @@ Installation bereitgestellt.
 
 ### Kein COM-Port gefunden
 
-Prüfe USB-Verbindung und Stromversorgung. Klicke unter **Gerät** neben der
-Portauswahl auf den Scan-Pfeil. Bei mehreren Profilen prüfe den gespeicherten
+Prüfe USB-Verbindung und Stromversorgung. Aktualisiere die Portliste
+unter **Gerät & Verbindung**. Bei mehreren Profilen prüfe den gespeicherten
 Port unter **Einstellungen → Geräte**; ein anderes angeschlossenes Gerät wird
 nicht automatisch übernommen.
 
@@ -858,7 +922,7 @@ können deshalb gesperrt sein.
 
 ### Brautomat startet nicht in die Hauptfirmware
 
-Wenn die ServiceApp erreichbar ist, prüfe unter **Service → Wartung** den
+Wenn die ServiceApp erreichbar ist, prüfe unter **Firmware → Wartung** den
 angezeigten Startblocker. Wird **Hauptfirmware reparieren** angeboten, wähle
 eine passende Firmwarequelle und folge diesem Ablauf. Für die Übertragung muss
 das Gerät über WLAN erreichbar sein.

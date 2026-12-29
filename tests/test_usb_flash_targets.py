@@ -55,6 +55,16 @@ class UsbFlashTargetsTests(unittest.TestCase):
                         self.assertEqual(pairs, [value for offset, name in expected
                                                 for value in (hex(offset), str(root / name))])
 
+    def test_stalled_process_is_stopped_and_reaped(self):
+        for command in ("erase-flash", "write-flash"):
+            process = Mock(stdout=[], poll=Mock(return_value=None), wait=Mock(return_value=-1))
+            with patch.object(app.subprocess, "Popen", return_value=process), patch.object(app.threading, "Timer") as timer:
+                timer.side_effect = lambda seconds, fn: Mock(start=fn)
+                with self.assertRaisesRegex(RuntimeError, command + " timed out"):
+                    app.run_flash_command(Mock(), "tool", "MOCK", 115200, [command])
+                process.kill.assert_called_once()
+                process.wait.assert_called_once()
+
     def test_reports_esptool_error_and_stops_after_failed_erase(self):
         for erase in (False, True):
             with self.subTest(erase=erase), \

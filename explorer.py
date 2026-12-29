@@ -67,7 +67,7 @@ def validate_upload_format(path, data, view="all"):
     labels = {"mash": "Maischeplan", "ferm": "Fermenterplan", "profile": "Profil", "config": "Konfiguration"}
     def reject(detail):
         if category == "mash":
-            detail = "Brewfather-, MMuM- und KBH-Rezepte zuerst im Rezept Planer importieren und als Maischeplan übernehmen"
+            detail = "Brewfather-, MMuM- und KBH-Rezepte zuerst im Maischeplaner importieren und als Maischeplan übernehmen"
         raise ValueError(f"Ungültiges Format für {labels[category]}: {detail}. Datei wurde nicht übertragen.")
 
     try:

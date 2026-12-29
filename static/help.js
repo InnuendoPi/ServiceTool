@@ -11,6 +11,8 @@ const guideSlug = value => value.toLowerCase().replace(/[^\p{L}\p{N}_\- ]/gu, ''
 
 function guideInline(value) {
   return guideEscape(value)
+    .replace(/(?<!!)\[([^\]\n]+)\]\((https:\/\/[a-zA-Z0-9.-]+\/[a-zA-Z0-9./_#%?=&;~-]*)\)/g,
+      '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
     .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/\[([^\]]+)\]\(#([\p{L}\p{N}-]+)\)/gu, (all, label, slug) => {
@@ -134,7 +136,7 @@ async function loadGuideBook() {
 function openGuideBook() {
   const context = {connection:'devices', install:'firmware', designer:'designer', management:'data', backup:'data', logging:'service', telegraf:'service', maintenance:'service', migration:'migration', testrunner:'service', settings:'settings'};
   guideChapter = context[typeof workspaceView === 'string' ? workspaceView : ''] || 'start';
-  guideReturnFocus = document.getElementById('workspaceMenuToggle') || document.activeElement;
+  guideReturnFocus = document.getElementById('openGuide') || document.activeElement;
   const modal = document.getElementById('guideModal');
   modal.classList.remove('hidden-panel');
   document.getElementById('guideSearch').value = '';

@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import shutil
 import struct
+import tempfile
 import subprocess
 import uuid
 import zlib
@@ -372,27 +373,56 @@ class Session:
                 index += 1
         work = (work_root or root.parent / "migration-work") / uuid.uuid4().hex
         work.mkdir(parents=True)
-        staged = work / "package"
-        staged.mkdir()
-        for name in IMAGES:
-            source = package / name
-            if not source.resolve().is_relative_to(package.resolve()):
-                raise ValueError("Unsafe package path")
-            target = staged / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            durable_write(target, source.read_bytes())
-        for name, content in webfiles.items():
-            target = staged / "webfiles" / name.lstrip("/")
-            if not target.resolve().is_relative_to((staged / "webfiles").resolve()):
-                raise ValueError("Unsafe webfile path")
-            target.parent.mkdir(parents=True, exist_ok=True)
-            durable_write(target, content)
-        result = cls(directory, {"id": directory.name, "phase": "prepared",
-                                 "webfiles": {name: digest(data) for name, data in webfiles.items()},
-                                 "package": metadata, "work_dir": str(work.resolve()), "backup_verified": False,
-                                 "write_started": False})
-        result.save()
-        return result
+        try:
+            (work / ".owner").write_text(str(directory.resolve()), encoding="utf-8")
+            staged = work / "package"
+            staged.mkdir()
+            for name in IMAGES:
+                source = package / name
+                if not source.resolve().is_relative_to(package.resolve()):
+                    raise ValueError("Unsafe package path")
+                target = staged / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                durable_write(target, source.read_bytes())
+            for name, content in webfiles.items():
+                target = staged / "webfiles" / name.lstrip("/")
+                if not target.resolve().is_relative_to((staged / "webfiles").resolve()):
+                    raise ValueError("Unsafe webfile path")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                durable_write(target, content)
+            result = cls(directory, {"id": directory.name, "phase": "prepared",
+                                     "webfiles": {name: digest(data) for name, data in webfiles.items()},
+                                     "package": metadata, "work_dir": str(work.resolve()), "backup_verified": False,
+                                     "write_started": False})
+            result.save()
+            return result
+        except Exception:
+            # No session has been handed to the caller yet.
+            shutil.rmtree(work, ignore_errors=True)
+            raise
+
+    def release_work(self, root: Path) -> None:
+        """Remove only this closed session's staging directory, never its backup."""
+        if self.report.get("phase") not in {"complete", "restored", "cancelled"}:
+            return
+        raw = self.report.get("work_dir")
+        if not isinstance(raw, str) or not raw:
+            return
+        work = Path(raw)
+        if not work.is_absolute() or not re.fullmatch(r"[0-9a-f]{32}", work.name):
+            return
+        try:
+            if root.is_symlink() or root.is_junction() or work.parent != root.resolve():
+                return
+            if work.is_symlink() or work.is_junction() or work.resolve() != work:
+                return
+            owner = work / ".owner"
+            if owner.is_symlink() or owner.read_text(encoding="utf-8") != str(self.directory.resolve()):
+                return
+            shutil.rmtree(work)
+        except (OSError, UnicodeError, RuntimeError):
+            # Cleanup must not change the result of a verified migration.
+            return
 
     @classmethod
     def load(cls, root: Path, session_id: str) -> "Session":
@@ -502,7 +532,9 @@ class Session:
         device.write([(0, self.directory / "flash-backup.bin")])
         progress(70)
         self.status("migrationStepReadback")
-        actual = device.read(0, FLASH_SIZE, self.work / "recovery-readback.bin")
+        # A selected backup can come from another installation. Ignore its work path.
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
+            actual = device.read(0, FLASH_SIZE, Path(temporary) / "recovery-readback.bin")
         if actual != original:
             raise RuntimeError("Recovery verification failed; device is not restarted")
         self.save("recovery-verified")

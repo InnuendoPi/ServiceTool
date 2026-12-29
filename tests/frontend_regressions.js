@@ -10,6 +10,7 @@ require('./designer_regressions.js');
 require('./designer_ui_regressions.js');
 const source = fs.readFileSync('static/app.js', 'utf8');
 const workspaceSource = fs.readFileSync('static/workspace.js', 'utf8');
+require('./brautag.js');
 
 // Navigation must not probe the device, including after an empty or failed WiFi scan.
 {
@@ -55,34 +56,87 @@ const workspaceSource = fs.readFileSync('static/workspace.js', 'utf8');
   function element() {
     return {children:[], attributes:{}, listeners:{}, dataset:{}, textContent:'',
       replaceChildren(){this.children=[];}, appendChild(child){this.children.push(child);},
+      prepend(child){this.children.unshift(child);}, append(...children){this.children.push(...children);},
+      removeAttribute(key){delete this.attributes[key];},
       setAttribute(key,value){this.attributes[key]=value;},
       addEventListener(key,handler){this.listeners[key]=handler;}};
   }
   let runnerHidden = true;
   elements.tabTestRunner = {classList:{contains:()=>runnerHidden}};
-  const ctx = vm.createContext({currentLang:'de', document:{body:{dataset:{}},
-    getElementById:id=>elements[id] ||= element(), createElement:element}});
+  const storage=new Map([["brewday.favorites",JSON.stringify(["water","obsolete","water"])]]);
+  const ctx = vm.createContext({currentLang:'de', BrewMath:require('../static/brautag-core.js'),
+    localStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)}, document:{body:{dataset:{}},
+    getElementById:id=>elements[id] ||= element(), createElement:element,createElementNS:element}});
+  vm.runInContext(fs.readFileSync('static/brautag.js','utf8')+';BrewDay.show=()=>{};',ctx);
+  const classes=new Set();
+  ctx.document.body.classList={contains:k=>classes.has(k),add:k=>classes.add(k),
+    toggle:(k,on)=>on?classes.add(k):classes.delete(k)};
   vm.runInContext(workspaceSource, ctx);
+  ctx.setRailState=()=>{};
   ctx.activateTab = tab => vm.runInContext(`workspaceTabActivated(${JSON.stringify(tab)})`, ctx);
   vm.runInContext('workspaceReady=true; renderWorkspaceNavigation()', ctx);
-  assert.deepEqual(elements.mainNavigation.children.map(n=>n.textContent), ['Assistenten', 'Gerät', 'Firmware', 'Daten', 'Service']);
-  assert.equal(elements.sectionNavigation.children.length,0);
-  elements.mainNavigation.children.find(n=>n.textContent==='Firmware').listeners.click();
-  assert.equal(ctx.document.body.dataset.workspaceView,'install');
-  assert.equal(elements.sectionNavigation.children.length,0);
-  elements.mainNavigation.children.find(n=>n.textContent==='Service').listeners.click();
+  const menu=elements.mainNavigation;
+  const ids=node=>node.children.map(n=>n.dataset.view).filter(Boolean);
+  const open=(id,node=menu)=>node.children.find(n=>n.dataset.view===id).listeners.click();
+  const sub=elements.sectionNavigation;
+  assert.deepEqual(ids(menu),['start','connection','install','backup','management','logging',
+    'batch','designer','water','ph','tools']);
+  assert.deepEqual(ids(menu.children[0]),['water']);
+  const pinned=menu.children[0].children.find(n=>n.dataset.view==='water');
+  const normal=menu.children.find(n=>n.dataset.view==='water');
+  assert.equal(pinned.children[0].children[0].attributes.d,normal.children[0].children[0].attributes.d);
+  open('water',menu.children[0]);
+  assert.equal(ctx.document.body.dataset.workspaceView,'water');
+  assert.equal(menu.children.find(n=>n.dataset.view==='water').attributes['aria-current'],'page');
+  for(const [language,column] of [['de',1],['en',2]]){
+    const markdown=fs.readFileSync('static/help/brautag-'+language+'.md','utf8');
+    const chapters=markdown.split(/^## /m).slice(1);
+    const entries=vm.runInContext('workspaceGroups.brewday',ctx);
+    assert.equal(chapters.length,entries.length);
+    for(const entry of entries){
+      const title=entry[column];
+      const chapter=chapters.find(s=>s.split('\n')[0].trim()===title);
+      assert.ok(chapter,language+' missing calculation for '+title);
+      assert.match(chapter,language==='de'?/\*\*Quelle(n)?\./:/\*\*Sources?\./);
+    }
+  }
+  open('tools');
+  const calculators=elements.calculatorGroups.children.flatMap(ids);
+  assert.equal(ctx.document.body.dataset.workspaceView,calculators[0]);
+  assert.equal(calculators.length,19);
+  assert.equal(new Set(calculators).size,19);
+  assert.ok(calculators.includes('brew-extract'));
+  assert.ok(calculators.includes('yeast'));
+  open('earl',elements.calculatorGroups.children[0]);
+  assert.deepEqual(ids(sub),[]);
+  assert.ok(classes.has('rail-closed'));
+  assert.equal(storage.get('brewday.lastCalculator'),'earl');
+  open('water');
+  assert.equal(elements.calculatorGroups.hidden,true);
+  assert.ok(!classes.has('rail-closed'));
+  open('tools');
+  assert.equal(ctx.document.body.dataset.workspaceView,'earl');
+  assert.equal(elements.calculatorGroups.hidden,false);
+  assert.equal(elements.calculatorGroups.children[0].children.find(n=>n.dataset.view==='earl').attributes['aria-current'],'page');
+  open('install');
+  assert.deepEqual(ids(sub),['install','maintenance','migration']);
+  open('maintenance',sub);
+  assert.equal(ctx.document.body.dataset.workspaceView,'maintenance');
+  open('logging');
+  assert.deepEqual(ids(sub),['logging','telegraf']);
+  vm.runInContext("selectWorkspaceView('testrunner')",ctx);
   assert.equal(ctx.document.body.dataset.workspaceView,'logging');
-  assert.deepEqual(elements.sectionNavigation.children.map(n=>n.textContent),['Serial Monitor','Telegraf','Wartung','Migration']);
   runnerHidden=false;
   vm.runInContext('renderWorkspaceNavigation()',ctx);
-  assert.deepEqual(elements.sectionNavigation.children.map(n=>n.textContent),['Serial Monitor','Telegraf','Wartung','Migration','Test Runner']);
-  elements.sectionNavigation.children[2].listeners.click();
-  assert.equal(ctx.document.body.dataset.workspaceView,'maintenance');
-  elements.mainNavigation.children.find(n=>n.textContent==='Gerät').listeners.click();
+  assert.deepEqual(ids(sub),['logging','telegraf','testrunner']);
+  const catalog=Array.from(vm.runInContext('favoriteGroups().flatMap(g=>g[1])',ctx));
+  assert.equal(new Set(catalog).size,catalog.length);
+  assert.equal(catalog.length,vm.runInContext('navRows.size',ctx));
+  open('connection');
   assert.equal(ctx.document.body.dataset.workspaceView,'connection');
-  elements.mainNavigation.children.find(n=>n.textContent==='Assistenten').listeners.click();
+  open('start');
   assert.equal(ctx.document.body.dataset.workspaceView,'start');
-  assert.equal(elements.sectionNavigation.children.length,0);
+  assert.equal(sub.children.length,0);
   ctx.designerCanLeave=()=>{throw new Error('Tab changes must not prompt for the retained plan');};
   vm.runInContext('workspaceView="designer";selectWorkspaceView("management")',ctx);
   assert.equal(ctx.document.body.dataset.workspaceView,'management');
@@ -298,12 +352,12 @@ console.log('Maintenance boot-blocker regression checks passed');
   assert.equal(get('packageVersion').value,'https://example/Updates/ESP32-IDF5dev');
   assert.match(get('packageDir').value,/Updates.*IDF5dev/);
   assert.equal(vm.runInContext('packageSelectionReady',ctx),true);
-  get('packageSource').value='development_170';
+  get('packageSource').value='development_idf6';
   vm.runInContext('migrationPackageSelection = true',ctx);
   let target='';
   ctx.setInlineStatus=(id,value)=>{target=id;status=value;};
-  ctx.api=async()=>({packages:[{key:'development_170',available:false,
-    path:'https://example/development/Updates/ESP32-IDF5dev',error:'GitHub API limit: retry at 21:25:06'}]});
+  ctx.api=async()=>({packages:[{key:'development_idf6',available:false,
+    path:'https://example/development/Updates/ESP32-IDF6dev',error:'GitHub API limit: retry at 21:25:06'}]});
   await vm.runInContext('loadPackages()',ctx);
   assert.match(get('packageDir').value,/development\/Updates/);
   assert.equal(vm.runInContext('packageSelectionReady',ctx),false);
@@ -435,7 +489,7 @@ require('./port_selection_regressions.js');
   assert.equal(get('usbConnectionStatus')['aria-label'], 'USB noch nicht geprüft');
   ctx.workspaceView = 'management';
   vm.runInContext('renderWorkspaceConnections()', ctx);
-  assert.equal(get('workspaceConnections').hidden, true);
+  assert.equal(get('workspaceConnections').hidden, false);
 }
 
 (async () => {

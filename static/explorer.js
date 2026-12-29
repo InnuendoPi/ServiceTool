@@ -16,11 +16,14 @@ function exLabel(action) {
     preview:["Vorschau ein-/ausblenden","Toggle preview"],root:["Inventarverzeichnis auswählen","Choose inventory directory"]};
   return exText(...labels[action]);
 }
-function exIcon(action, handler) {
-  const button=document.createElement("button");button.type="button";const tone=action==='delete'?'danger':action==='transfer'?'success':
+function appActionTone(action) {
+  return action==='delete'?'danger':action==='transfer'?'success':
     ['newFile','newFolder','openFolder','root','upload','download','save'].includes(action)?'primary':
     ['preview','info','copy','edit','rename'].includes(action)?'info':'ghost';
-  button.className=tone+" explorer-icon";
+}
+function exIcon(action, handler) {
+  const button=document.createElement("button");button.type="button";
+  button.className=appActionTone(action)+" explorer-icon";
   button.dataset.exAction=action;button.title=exLabel(action);button.setAttribute("aria-label",button.title);
   const icon=document.createElement("i");icon.className=`icon-${EX_ICONS[action]} button-icon`;icon.setAttribute("aria-hidden","true");
   const tip=document.createElement("span");tip.className="explorer-tooltip";tip.textContent=button.title;tip.setAttribute("aria-hidden","true");
@@ -570,6 +573,17 @@ function initExplorer() {
 }
 
 // Shared action symbols throughout the app; event handlers remain unchanged.
+function setAppActionIcon(button,iconName,label,withText=false) {
+  const icon=document.createElement("i");
+  icon.className="icon-"+iconName+" button-icon";
+  icon.setAttribute("aria-hidden","true");
+  button.replaceChildren(icon);
+  if(withText)button.append(" "+label);
+  button.title=label;
+  button.setAttribute("aria-label",label);
+  button.dataset.iconTip=label;
+  button.classList.add("app-icon-button");
+}
 function applyAppActionIcons() {
   const actions={backupRenameBtn:"rename",backupDeleteBtn:"delete",backupInfoBtn:"info",
     serialCopyBtn:"copy",telegrafCopyBtn:"copy",serialClearBtn:"delete",telegrafClearBtn:"delete",
@@ -578,8 +592,6 @@ function applyAppActionIcons() {
   for(const [id,action] of Object.entries(actions)) {
     const button=document.getElementById(id);if(!button)continue;
     const label=button.title || button.getAttribute("aria-label") || button.textContent.trim() || exLabel(action);
-    const icon=document.createElement("i");icon.className=`icon-${EX_ICONS[action]} button-icon`;icon.setAttribute("aria-hidden","true");
-    button.replaceChildren(icon);button.title=label;button.setAttribute("aria-label",label);
-    button.dataset.iconTip=label;button.classList.add("app-icon-button");
+    setAppActionIcon(button,EX_ICONS[action],label);
   }
 }

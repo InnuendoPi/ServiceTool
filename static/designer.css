@@ -70,6 +70,15 @@
 @media(max-width:760px) { .designer-settings-grid { grid-template-columns:1fr; } .designer-settings-group:last-child { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 
 .designer-columns { display:grid; grid-template-columns:24px minmax(100px,1fr) 90px 70px 65px; gap:8px; align-items:center; margin:10px 10px 0; padding:0 8px; background:var(--table-heading-bg, #d8e1ec); color:var(--table-heading-color, #0d6efd); border-bottom:3px solid var(--table-heading-color, #0d6efd); border-radius:8px 8px 0 0; position:sticky; top:0; z-index:1; }
+.designer-center { container-type:inline-size; }
+.designer-center .designer-columns { background:var(--bg); color:var(--text); border-color:var(--line); border-width:1px; }
+@container (max-width:455px) {
+  .designer-center :is(.designer-columns,.designer-step) {
+    grid-template-columns:18px minmax(0,1fr) 70px 42px 53px;
+    gap:4px; padding-inline:4px; font-size:12px; overflow-wrap:anywhere;
+  }
+  .designer-center .designer-columns span:last-child { white-space:normal; }
+}
 .designer-columns[hidden] { display:none; }
 .designer-columns span:last-child { white-space:nowrap; }
 .designer-steps { padding-top:0; }

@@ -1,8 +1,8 @@
 {
   "tool": "Brautomat32 ServiceTool",
-  "version": "2.1.5",
-  "released_at": "2026-12-23",
-  "notes": "Aktualisiert den Zertifikatsspeicher, die Ger\u00e4teerkennung per mDNS sowie die Bibliotheken f\u00fcr Verschl\u00fcsselung und LittleFS. Der KBH2-Import nutzt SQLite 3.55.0.",
+  "version": "2.2.0",
+  "released_at": "",
+  "notes": "",
   "windows": {
     "filename": "Brautomat32ServiceTool-win.zip",
     "url": "",

@@ -117,9 +117,43 @@ class MigrationTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name).resolve()
         self.package = package(self.root / "input")
+        cache = patch.object(app, "CACHE_DIR", self.root / "cache")
+        cache.start()
+        self.addCleanup(cache.stop)
 
     def session(self):
         return m.Session.create(self.root / "backups", self.package, m.validate_package(self.package, "1.67.0"), app.migration_webfiles(self.package))
+
+    def test_release_work_requires_closed_phase_and_owned_directory(self):
+        session = self.session()
+        other = self.session()
+        work = session.work
+        root = work.parent
+        session.release_work(root)
+        self.assertTrue(work.exists())
+        session.save("cancelled")
+        session.release_work(self.root)
+        self.assertTrue(work.exists())
+        session.report["work_dir"] = str(other.work)
+        session.release_work(root)
+        self.assertTrue((Path(other.report["work_dir"]) / "package").exists())
+        session.report.pop("work_dir")
+        session.release_work(root)
+        self.assertTrue((session.directory / "report.json").is_file())
+        session = m.Session.load_directory(session.directory)
+        with patch.object(m.shutil, "rmtree", side_effect=PermissionError()):
+            session.release_work(root)
+        self.assertTrue(work.exists())
+        session.release_work(root)
+        session.release_work(root)
+        self.assertFalse(work.exists())
+        self.assertTrue((session.directory / "report.json").is_file())
+
+    def test_failed_staging_removes_partial_work(self):
+        with patch.object(m, "durable_write", side_effect=OSError("disk full")):
+            with self.assertRaisesRegex(OSError, "disk full"):
+                self.session()
+        self.assertEqual(list((self.root / "migration-work").iterdir()), [])
 
     def api_session(self):
         session = m.ApiSession.create(self.root / "backups", self.package,
@@ -174,10 +208,15 @@ class MigrationTests(unittest.TestCase):
                     app.migration_job(job, "http://device", True, "COM3", 921600,
                                       "open", str(target), "", False, True)
             session = next((self.root / "backups").iterdir())
-            self.assertEqual(m.Session.load_directory(session).report["phase"], "restoring-api")
+            interrupted = m.Session.load_directory(session)
+            self.assertEqual(interrupted.report["phase"], "restoring-api")
+            work = interrupted.work
+            self.assertTrue((work / "package").is_dir())
             with patch.object(app, "restore_job", side_effect=restore) as apply:
                 app.migration_recovery_job(job, session.name, "", 921600, "resume")
                 apply.assert_called_once()
+            self.assertFalse(work.exists())
+            self.assertEqual(m.Session.load_directory(session).backup(), backup)
         self.assertEqual(device.writes, 1)
         self.assertEqual(device.flash[0x8000:0x9000], table(m.IDF6_LAYOUT))
         self.assertEqual(device.flash[0x220000:0x350000],
@@ -747,7 +786,9 @@ class MigrationTests(unittest.TestCase):
         loaded = m.Session.load_directory(selected)
         with patch.object(device, "read", wraps=device.read) as reads:
             loaded.restore(device, lambda _: None)
-            reads.assert_called_once_with(0, m.FLASH_SIZE, loaded.work / "recovery-readback.bin")
+            reads.assert_called_once()
+            self.assertEqual(reads.call_args.args[:2], (0, m.FLASH_SIZE))
+            self.assertFalse(reads.call_args.args[2].exists())
         self.assertEqual(bytes(device.flash), original)
         (selected / "nvs.bin").write_bytes(b"invalid")
         writes = device.writes

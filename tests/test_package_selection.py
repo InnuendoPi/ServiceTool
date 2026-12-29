@@ -7,17 +7,17 @@ import app
 class PackageSelectionTests(unittest.TestCase):
     def test_migration_catalog_uses_target_generation_for_legacy_device(self):
         def query(url, **kwargs):
-            if url.endswith("version.json"):
-                return {"version": "1.70.0", "type": "Development"}
+            if url.endswith("Updates/version-idf6.json"):
+                return {"version": "1.71.0", "type": "Development"}
             return [{"name": name, "type": "file"}
                     for name in app.REQUIRED_PACKAGE_FILES + ["serviceapp.bin"]]
         with patch.object(app, "json_request", side_effect=query):
             catalog = app.package_catalog("1.66.0", purpose="migration")
         self.assertEqual(catalog["package_root"], "Updates")
-        selected = next(p for p in catalog["packages"] if p["key"] == "development_170")
+        selected = next(p for p in catalog["packages"] if p["key"] == "development_idf6")
         self.assertTrue(selected["available"])
         self.assertEqual(selected["path"],
-                         "https://raw.githubusercontent.com/InnuendoPi/Brautomat32/development/Updates/ESP32-IDF5dev")
+                         "https://raw.githubusercontent.com/InnuendoPi/Brautomat32/development/Updates/ESP32-IDF6dev")
         self.assertTrue(all(not p["available"] for p in catalog["packages"]
                             if p["key"] in ("release", "development")))
 
@@ -30,7 +30,9 @@ class PackageSelectionTests(unittest.TestCase):
                 catalog = app.package_catalog(firmware)
                 self.assertEqual(catalog["package_root"], "all")
                 self.assertTrue(all(p["available"] and p["path"] for p in catalog["packages"]))
-                self.assertEqual([p["root"] for p in catalog["packages"]], ["build", "build", "Updates", "Updates", "Updates"])
+                self.assertEqual([p["key"] for p in catalog["packages"]],
+                                 ["release_idf6", "development_idf6", "release", "development"])
+                self.assertEqual([p["root"] for p in catalog["packages"]], ["Updates", "Updates", "build", "build"])
 
     def test_special_ref_can_offer_both_target_layouts(self):
         def query(url, **kwargs):
@@ -76,9 +78,9 @@ class PackageSelectionTests(unittest.TestCase):
         with patch.object(app,"json_request",side_effect=query):
             catalog=app.package_catalog("1.67.2")
         self.assertTrue(all(not p["available"] for p in catalog["packages"]))
-        modern = next(p for p in catalog["packages"] if p["key"] == "development_170")
+        modern = next(p for p in catalog["packages"] if p["key"] == "development_idf6")
         self.assertEqual(modern["path"],
-                         "https://raw.githubusercontent.com/InnuendoPi/Brautomat32/development/Updates/ESP32-IDF5dev")
+                         "https://raw.githubusercontent.com/InnuendoPi/Brautomat32/development/Updates/ESP32-IDF6dev")
         self.assertIn("404", modern["error"])
         self.assertTrue(all(p["path"] for p in catalog["packages"]))
         self.assertTrue(any("/Updates/" in url for url in urls))

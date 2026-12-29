@@ -129,7 +129,7 @@ class ExplorerTests(unittest.TestCase):
         (self.root / "Rezepte").mkdir()
         target = self.root / "Rezepte" / "Test.json"
         target.write_bytes(b"unchanged")
-        with self.assertRaisesRegex(ValueError, "Rezept Planer"):
+        with self.assertRaisesRegex(ValueError, "Maischeplaner"):
             self.fs.action({"side": "local", "action": "upload", "path": "/Rezepte/Test.json",
                             "content": base64.b64encode(json.dumps(brewfather).encode()).decode(), "overwrite": True})
         self.assertEqual(target.read_bytes(), b"unchanged")

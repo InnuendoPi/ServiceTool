@@ -3,7 +3,7 @@ from __future__ import annotations
 from config_store import load_config, write_config, recipe_defaults
 from explorer import FileExplorer
 from recipe_filename import validate_local_recipe_filename, validate_recipe_filename
-from designer import DesignerStore, requires_master_validation, validate_master_target, snapshot as designer_snapshot
+from designer import LOCK as DESIGNER_LOCK, DesignerStore, requires_master_validation, validate_master_target, snapshot as designer_snapshot
 import base64
 import hashlib
 import github_file_cache
@@ -115,7 +115,7 @@ DEFAULT_PORT = 8765
 DEFAULT_DEVICE_URL = "http://brautomat.local"
 PORT = DEFAULT_PORT
 SERIAL_POLL_DELAY = 0.15
-SERVICE_TOOL_VERSION = "2.1.5"
+SERVICE_TOOL_VERSION = "2.2.0"
 ESPTOOL_VERSION = "5.7.0"  # Pin downloads and local selection to this version.
 ESPTOOL_DOWNLOAD_LOCK = threading.Lock()
 ESPTOOL_SELECTED_PATH = None
@@ -128,12 +128,12 @@ ESPTOOL_REPO_BASE = f"https://github.com/espressif/esptool/releases/download/v{E
 
 REMOTE_PACKAGES: dict[str, dict[str, Any]] = {
     "release": {
-        "label": "1.66 Release",
+        "label": "EOL Release ESP-IDF5 V 1.66",
         "branch": "main",
         "base_url": "https://raw.githubusercontent.com/InnuendoPi/Brautomat32/main/build/ESP32-IDF5",
     },
     "development": {
-        "label": "1.66 Development",
+        "label": "EOL Development ESP-IDF5 V 1.66",
         "branch": "development",
         "base_url": "https://raw.githubusercontent.com/InnuendoPi/Brautomat32/development/build/ESP32-IDF5dev",
     },
@@ -144,13 +144,13 @@ REMOTE_PACKAGES: dict[str, dict[str, Any]] = {
         "base_url": "https://raw.githubusercontent.com/InnuendoPi/Brautomat32/development/Updates/ESP32-IDF5dev",
     },
     "release_idf6": {
-        "label": "IDF6 Release",
+        "label": "Latest Release ESP-IDF6",
         "branch": "main",
         "base_url": "https://raw.githubusercontent.com/InnuendoPi/Brautomat32/main/Updates/ESP32-IDF6",
         "idf6": True,
     },
     "development_idf6": {
-        "label": "IDF6 Development",
+        "label": "Latest Development ESP-IDF6",
         "branch": "development",
         "base_url": "https://raw.githubusercontent.com/InnuendoPi/Brautomat32/development/Updates/ESP32-IDF6dev",
         "idf6": True,
@@ -1819,31 +1819,6 @@ def ensure_esptool_available(job: Job | None = None) -> pathlib.Path:
         try:
             release = json_request(f"https://api.github.com/repos/espressif/esptool/releases/tags/v{ESPTOOL_VERSION}", timeout=15)
         except (OSError, ValueError) as exc:
-            log(f"esptool {ESPTOOL_VERSION} release unavailable: {exc}; checking local copies")
-            candidates = []
-            for folder in TOOLS_CACHE_DIR.glob("esptool-v*"):
-                version = folder.name.removeprefix("esptool-v")
-                if version == ESPTOOL_VERSION:
-                    path = cached_esptool_path(version)
-                    if path.is_file():
-                        candidates.append((tuple(map(int, version.split("."))), path))
-            bundled = bundled_esptool_path()
-            if bundled:
-                try:
-                    version = esptool_binary_version(bundled)
-                    if version == ESPTOOL_VERSION:
-                        candidates.append((tuple(map(int, version.split("."))), bundled))
-                except (OSError, RuntimeError, subprocess.TimeoutExpired):
-                    pass
-            for _, path in sorted(candidates, key=lambda item: item[0], reverse=True):
-                try:
-                    version = esptool_binary_version(path)
-                    if version != ESPTOOL_VERSION:
-                        continue
-                    log(f"Using local esptool {version}: {path}")
-                    return select(path, version)
-                except (OSError, RuntimeError, subprocess.TimeoutExpired):
-                    continue
             raise RuntimeError(f"GitHub is unavailable and no verified local esptool {ESPTOOL_VERSION} exists") from exc
         tag = str(release.get("tag_name", ""))
         if release.get("draft") or release.get("prerelease") or tag != f"v{ESPTOOL_VERSION}":
@@ -1855,21 +1830,14 @@ def ensure_esptool_available(job: Job | None = None) -> pathlib.Path:
             raise RuntimeError(f"esptool {version} has no matching asset: {asset_name}")
         log(f"Pinned esptool: {version}")
         cached = cached_esptool_path(version)
-        bundled = bundled_esptool_path()
-        for path in (cached, bundled):
-            if path and path.is_file():
-                try:
-                    if esptool_binary_version(path) == version:
-                        log(f"Using esptool {version}: {path}")
-                        return select(path, version)
-                except (OSError, RuntimeError, subprocess.TimeoutExpired):
-                    pass
+        digest = assets[0].get("digest")
+        if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+            raise RuntimeError("Missing or invalid esptool SHA-256 digest")
         url = f"https://github.com/espressif/esptool/releases/download/{tag}/{asset_name}"
         archive = TOOLS_CACHE_DIR / asset_name
         log(f"Download esptool {version}: {url}")
         download_to_file(url, archive, timeout=180)
-        digest = assets[0].get("digest")
-        if digest and digest != "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest():
+        if digest != "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest():
             raise RuntimeError("esptool download checksum mismatch")
         extract_esptool_archive(archive, esptool_cached_dir(version).parent)
         mark_executable(cached)
@@ -1937,7 +1905,7 @@ def package_catalog(firmware: str = "", include_special: bool = False, purpose: 
         raise ValueError("Invalid package selection purpose")
     root = "Updates" if purpose == "migration" else None
     packages = []
-    for key in ("release", "development", "development_170", "release_idf6", "development_idf6"):
+    for key in ("release_idf6", "development_idf6", "release", "development"):
         item = {"key": key, "label": REMOTE_PACKAGES[key]["label"], "path": "", "available": False}
         target_root = root or ("build" if key in ("release", "development") else "Updates")
         item["root"] = target_root
@@ -5269,7 +5237,12 @@ def save_inventory_info(kind: str, values: dict[str, str]) -> None:
         for key, value in values.items()
         if normalize_inventory_relpath(key) and str(value).strip()
     }
-    path.write_text(json.dumps(clean_values, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8")
+    temp = path.with_name(f".{path.name}.{os.urandom(8).hex()}.tmp")
+    try:
+        temp.write_text(json.dumps(clean_values, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8")
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def inventory_user_info(kind: str, filename: str) -> str:
@@ -5357,6 +5330,11 @@ def delete_device_inventory(base_url: str, kind: str, filename: str) -> dict[str
 
 
 def rename_local_inventory(kind: str, old_name: str, new_name: str) -> dict[str, Any]:
+    with DESIGNER_LOCK:
+        return _rename_local_inventory(kind, old_name, new_name)
+
+
+def _rename_local_inventory(kind, old_name, new_name):
     source = local_inventory_item_path(kind, old_name)
     name = validate_local_recipe_filename(new_name, new=True) if source.is_file() and kind in {"mashplans", "fermenterplans"} else normalize_inventory_filename(new_name)
     target = source.parent / name
@@ -5366,7 +5344,16 @@ def rename_local_inventory(kind: str, old_name: str, new_name: str) -> dict[str,
         raise FileExistsError(f"Local target already exists: {target.name}")
     source_rel = inventory_rel_from_path(kind, source)
     source_was_dir = source.is_dir()
-    source.rename(target)
+    store = DesignerStore(DATA_ROOT / "designer", CONFIG_FILE)
+    state = store.read("inventory.json", {}) if kind == "mashplans" else {}
+    updated = {}
+    for key, entry in state.items():
+        path = pathlib.Path(key)
+        if path.is_relative_to(source):
+            path = target / path.relative_to(source)
+        elif path.is_relative_to(target):
+            continue  # stale record for a target that no longer exists
+        updated[str(path)] = entry
     target_rel = inventory_rel_from_path(kind, target)
     values = load_inventory_info(kind)
     if source_was_dir:
@@ -5382,7 +5369,19 @@ def rename_local_inventory(kind: str, old_name: str, new_name: str) -> dict[str,
         values = moved
     elif source_rel in values:
         values[target_rel] = values.pop(source_rel)
-    save_inventory_info(kind, values)
+    source.rename(target)
+    try:
+        if state != updated:
+            store.write("inventory.json", updated)
+        try:
+            save_inventory_info(kind, values)
+        except Exception:
+            if state != updated:
+                store.write("inventory.json", state)
+            raise
+    except Exception:
+        target.rename(source)
+        raise
     return {"renamed": source.name, "target": target.name}
 
 
@@ -5485,6 +5484,51 @@ def prepare_esptool_serial_handover(port: str, fallback_baud: int, reason: str) 
     return {"restart": False, "port": port, "baud": fallback_baud}
 
 
+def run_flash_command(job, tool, port, baud, command, progress=None):
+    args = [str(tool), "--chip", "esp32", "--port", port, "--baud", str(baud),
+            "--before", "default-reset", "--after", "hard-reset", *command]
+    # Allow for an uncompressed full flash even at low baud rates.
+    seconds = 120 if command[0] == "erase-flash" else 180 + 2 * sum(
+        pathlib.Path(filename).stat().st_size for filename in command[3::2]) * 10 / int(baud)
+    process = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               text=True, cwd=str(DATA_ROOT))
+    expired = threading.Event()
+
+    def stop():
+        if process.poll() is None:
+            expired.set()
+            process.kill()
+
+    # wait(timeout=...) alone cannot interrupt a blocked stdout iterator.
+    timer = threading.Timer(seconds, stop)
+    timer.daemon = True
+    timer.start()
+    error_detail = ""
+    try:
+        for line in process.stdout:
+            clean = line.rstrip()
+            if clean.startswith("ERROR:"):
+                error_detail = clean.removeprefix("ERROR:").strip()
+            if progress:
+                progress(clean)
+            job.log(clean)
+            STATE.append_serial_line(clean)
+        rc = process.wait()
+    except BaseException:
+        stop()
+        process.wait()
+        raise
+    finally:
+        timer.cancel()
+        timer.join()
+        if hasattr(process.stdout, "close"):
+            process.stdout.close()
+    if expired.is_set():
+        raise RuntimeError(f"esptool {command[0]} timed out")
+    if rc:
+        raise RuntimeError(error_detail or f"esptool {command[0]} failed with exit code {rc}")
+
+
 def flash_job(
     job: Job,
     port: str,
@@ -5515,57 +5559,12 @@ def flash_job(
         if erase_flash:
             if guided_device:
                 job.phase = "erase"
-            erase_args = [
-                str(esptool_path),
-                "--chip",
-                "esp32",
-                "--port",
-                port,
-                "--baud",
-                str(baud),
-                "--before",
-                "default-reset",
-                "--after",
-                "hard-reset",
-                "erase-flash",
-            ]
             job.log("Erase flash before write")
             STATE.append_serial_line("Erase flash before write")
-            erase_process = subprocess.Popen(
-                erase_args,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                cwd=str(DATA_ROOT),
-            )
-            assert erase_process.stdout is not None
-            error_detail = ""
-            for line in erase_process.stdout:
-                clean = line.rstrip()
-                if clean.startswith("ERROR:"):
-                    error_detail = clean.removeprefix("ERROR:").strip()
-                job.log(clean)
-                STATE.append_serial_line(clean)
-            erase_rc = erase_process.wait()
-            if erase_rc != 0:
-                raise RuntimeError(error_detail or f"esptool erase-flash failed with exit code {erase_rc}")
+            run_flash_command(job, esptool_path, port, baud, ["erase-flash"])
             job.set_progress(8)
 
-        args = [
-            str(esptool_path),
-            "--chip",
-            "esp32",
-            "--port",
-            port,
-            "--baud",
-            str(baud),
-            "--before",
-            "default-reset",
-            "--after",
-            "hard-reset",
-            "write-flash",
-            "-z",
-        ]
+        args = ["write-flash", "-z"]
         for filename, _, offset in flash_files:
             args.extend([hex(offset), str(package / filename)])
         job.log(f"Flash package: {package}")
@@ -5577,25 +5576,8 @@ def flash_job(
         if guided_device:
             job.phase = "write"
         progress_state = {"index": 0, "overall": job.progress, "write_start": job.progress, "write_end": 99}
-        process = subprocess.Popen(
-            args,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            cwd=str(DATA_ROOT),
-        )
-        assert process.stdout is not None
-        error_detail = ""
-        for line in process.stdout:
-            clean = line.rstrip()
-            if clean.startswith("ERROR:"):
-                error_detail = clean.removeprefix("ERROR:").strip()
-            update_flash_progress(job, clean, flash_files, progress_state)
-            job.log(clean)
-            STATE.append_serial_line(clean)
-        rc = process.wait()
-        if rc != 0:
-            raise RuntimeError(error_detail or f"esptool failed with exit code {rc}")
+        run_flash_command(job, esptool_path, port, baud, args,
+                          lambda line: update_flash_progress(job, line, flash_files, progress_state))
         job.set_progress(100)
         job.set_current_file(None)
         STATE.append_serial_line("Firmware flash completed")
@@ -6364,6 +6346,7 @@ def discard_migration_session(session_id: str) -> dict[str, Any]:
         if session.report["phase"] in ("complete", "restored", "cancelled"):
             raise ValueError("Migration session is already closed")
         session.save("cancelled", previous_phase=session.report["phase"])
+        session.release_work(CACHE_DIR / "migration-work")
         return {"cancelled": True, "backup_preserved": True}
     finally:
         MIGRATION_LOCK.release()
@@ -6622,6 +6605,7 @@ def finish_migration(job: Job, session: migration_engine.Session, base_url: str)
     legacy_backup = not isinstance(session, migration_engine.ApiSession)
     session.save("complete", user_files_verified=legacy_backup, webfiles_verified=True, error="",
                  service_image_verified=True, service_runtime_tested=False)
+    session.release_work(CACHE_DIR / "migration-work")
     job.set_progress(100)
     return {"migration_id": session.report["id"], "backup_dir": str(session.directory),
             "target_version": session.report["target_version"], "preserved_verified": legacy_backup,
@@ -6765,10 +6749,9 @@ def migration_recovery_job(job: Job, session_id: str, port: str, baud: int, acti
             migration_require_idle(base)
             result = restore_job(job, base, "backup.json", payload)
             session.save("restored", error="", restore_type="api")
+            session.release_work(CACHE_DIR / "migration-work")
             return {"restored": True, "backup_type": "api",
                     "backup_dir": str(session.directory), "result": result}
-        if action == "restore":
-            session.report["work_dir"] = str((CACHE_DIR / "migration-work" / uuid.uuid4().hex).resolve())
         if session.report["phase"] == "complete" and action == "resume":
             raise RuntimeError("Migration is already complete")
         guided_booted = (session.report.get("guided_device") and session.report.get("write_verification")
@@ -6796,6 +6779,7 @@ def migration_recovery_job(job: Job, session_id: str, port: str, baud: int, acti
                 device.boot()
                 safe_restart = True
                 session.save("restored", error="")
+                session.release_work(CACHE_DIR / "migration-work")
                 job.set_progress(100)
                 return {"restored": True, "backup_dir": str(session.directory)}
             phase = session.report["phase"]
@@ -7084,7 +7068,7 @@ body .panel pre { max-width: 100%; overflow-x: auto; }
                 data = self._read_json()
                 action = path.removeprefix("/api/designer/")
                 store = DesignerStore(DATA_ROOT / "designer", CONFIG_FILE)
-                if action in ("inventory-load", "inventory-publish", "inventory-delete"):
+                if action in ("inventory-load", "inventory-publish", "inventory-delete", "brew-plans", "brew-open"):
                     with EXPLORER_WRITE_LOCK:
                         self._send_json(store.inventory(action, data, inventory_local_dir("mashplans"), inventory_root=inventory_root_dir()))
                 elif action == "pick-kbh":

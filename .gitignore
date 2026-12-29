@@ -69,6 +69,9 @@ config.txt.*
 .env.*
 !.env.example
 
+# Local brewing reference files
+/Infos/
+
 # Local internal work instructions (never commit)
 /ARBEITSANWEISUNG-BUILD.md
 /CODE-ANALYSE.md
